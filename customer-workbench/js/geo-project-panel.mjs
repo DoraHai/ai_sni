@@ -18,7 +18,7 @@ export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate 
     actionError = null,
     downloading = false;
   let demoFilter = {}, view = 'demo', demoExpanded = false, demoDay = null;
-  let trendEntranceStart = null, lastDemoPaint = null;
+  let trendEntranceStart = null, lastDemoPaint = null, liveRequest = null;
   const demoView = () => isDemoProject(host.getContext()) && view === 'demo';
   const available = (key) => !!slots[key]?.value;
   function tabs() {
@@ -184,8 +184,35 @@ export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate 
     if (!demoView() && tab !== 'home' && tab !== 'onsite' && tab !== 'plan' && tab !== 'progress')
       await selectTab(tab);
   }
+  async function refreshLiveOverview() {
+    const doc = node?.ownerDocument;
+    const editingFilters = () => doc?.activeElement?.matches('[data-geo-demo] input, [data-geo-demo] select');
+    if (!demoView() || !host.getContext().connected || doc?.hidden || liveRequest ||
+        slots.overview?.loading || editingFilters()) return;
+    const stamp = epoch;
+    const pending = client.read('overview', week ? {week_end: week} : {});
+    liveRequest = pending;
+    try {
+      const value = await pending;
+      if (disposed || stamp !== epoch || !demoView() || editingFilters()) return;
+      const current = slots.overview?.value;
+      if (current && JSON.stringify(current.data.live_observations) === JSON.stringify(value.data.live_observations) &&
+          current.data.demo_batch?.basis?.fingerprint === value.data.demo_batch?.basis?.fingerprint &&
+          current.data.demo_batch?.reason_code === value.data.demo_batch?.reason_code) return;
+      slots.overview = {value, loading: false, error: null};
+      actionError = null;
+      const dateFocused = doc?.activeElement?.matches('[data-geo-demo-day]');
+      paint();
+      if (dateFocused) node.querySelector('[data-geo-demo-day]')?.focus({preventScroll: true});
+    } catch (error) {
+      if (!disposed && stamp === epoch) clearForError(error);
+    } finally {
+      if (liveRequest === pending) liveRequest = null;
+    }
+  }
   function reset() {
     trendEntranceStart = null;
+    liveRequest = null;
     demoFilter = {};
     view = 'demo'; demoExpanded = false; demoDay = null;
     epoch++;
@@ -293,6 +320,7 @@ export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate 
       view = nextView;
       paint();
       onNavigate(tab);
+      if (nextView === 'demo') void refreshLiveOverview();
 
       // The mode change can replace the entire workbench. Animate its new switch
       // from the old position after the destination layout is in the DOM.
@@ -404,6 +432,7 @@ export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate 
   }
   return {
     refresh,
+    refreshLiveOverview,
     reset,
     showOnsite: () => selectTab('onsite'),
     getTab: () => tab,

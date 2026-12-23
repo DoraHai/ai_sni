@@ -2,6 +2,25 @@ import {geoClientRoute, geoClientQuery} from './geo-client-routes.mjs';
 const fail = (code, status) => {
   throw Object.assign(Error(code), {code, status});
 };
+function validLiveObservations(live) {
+  const isoDay = (date) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+  const validCounts = (entry) => Number.isSafeInteger(entry?.sample_count) && entry.sample_count >= 0 &&
+    Number.isSafeInteger(entry.mentioned_count) && entry.mentioned_count >= 0 &&
+    entry.mentioned_count <= entry.sample_count && entry.unknown_mention_count === 0 &&
+    (entry.sample_count ? Number.isFinite(entry.mention_rate) &&
+      Math.abs(entry.mention_rate - 100 * entry.mentioned_count / entry.sample_count) < 0.00011
+      : entry.mention_rate === null);
+  if (!live || !isoDay(live.start_date) || live.start_date !== '2026-11-19' ||
+      (live.end_date !== null && (!isoDay(live.end_date) || live.end_date < live.start_date)) ||
+      !Array.isArray(live.daily) || !Array.isArray(live.engines) || !validCounts(live.brand_probe)) return false;
+  if (live.end_date === null && (live.daily.length || live.engines.length || live.brand_probe.sample_count)) return false;
+  return live.daily.every((day, index) => validCounts(day) && day.sample_count > 0 && isoDay(day.date) &&
+    day.date >= live.start_date && day.date <= live.end_date && (!index || day.date > live.daily[index - 1].date)) &&
+    live.engines.every((engine) => validCounts(engine) && engine.sample_count > 0 &&
+      typeof engine.engine_key === 'string' && engine.engine_key.length <= 32);
+}
+
 export function createGeoProjectClient({transport, getContext}) {
   let generation = 0;
   const key = (c) => JSON.stringify([c.connected, c.tenantId, c.projectId, c.userId, c.revision]);
@@ -100,7 +119,9 @@ export function createGeoProjectClient({transport, getContext}) {
           object = (v) => v && typeof v === 'object' && !Array.isArray(v);
         if (
           resource === 'overview' &&
-          (!object(data.content) || !object(data.monitoring) || !object(data.weekly))
+          (!object(data.content) || !object(data.monitoring) || !object(data.weekly) ||
+            (data.live_observations !== undefined &&
+              (context.tenantId !== 15 || context.projectId !== 3 || !validLiveObservations(data.live_observations))))
         )
           fail('GEO_RESPONSE_INVALID');
         if (

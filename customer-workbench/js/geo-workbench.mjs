@@ -49,9 +49,16 @@ export function mountGeoWorkbench({root, host, logout, initialOnsiteTaskId = nul
     if (element.dataset.action === 'logout') logout();
     if (element.dataset.action === 'connect') void connect();
   }
+  const refreshOverview = () => {
+    if (identity && !busy) void project.refreshLiveOverview();
+  };
+  const refreshTimer = setInterval(refreshOverview, 60000);
+  root.ownerDocument.addEventListener('visibilitychange', refreshOverview);
   root.addEventListener('click', click);
   void connect();
   return {dispose() {
+    clearInterval(refreshTimer);
+    root.ownerDocument.removeEventListener('visibilitychange', refreshOverview);
     epoch++; unsubscribe(); project.dispose(); visibility.dispose(); host.dispose();
     root.removeEventListener('click', click); root.replaceChildren();
   }};
