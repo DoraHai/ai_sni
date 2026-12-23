@@ -2228,6 +2228,9 @@ async def list_prompts(
         )
     if status:
         stmt = stmt.where(GeoPrompt.status == status)
+    else:
+        # Legacy archived prompts remain visible so monitoring can be resumed.
+        stmt = stmt.where(GeoPrompt.status != "deleted")
     if is_brand_probe is not None:
         stmt = stmt.where(GeoPrompt.is_brand_probe.is_(bool(is_brand_probe)))
     if question_group:

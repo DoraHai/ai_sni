@@ -694,19 +694,9 @@ async def execute_patrol_run(
                     .limit(max(1, min(int(row.prompt_limit or 20), 50)))
                 )
             )
-            if not prompts:
-                # fallback any prompts
-                prompts = list(
-                    await session.scalars(
-                        select(GeoPrompt)
-                        .where(GeoPrompt.tenant_id == row.tenant_id)
-                        .order_by(GeoPrompt.id.desc())
-                        .limit(max(1, min(int(row.prompt_limit or 20), 50)))
-                    )
-                )
         summary["prompts"] = len(prompts)
         if not prompts:
-            raise ValueError("没有可巡检的机会词，请先在「机会词」中创建")
+            raise ValueError("没有可巡检的机会词，请先新增提问或开启监控")
 
         from app.geo.content.business_profile import brand_names_for_profile, display_brand
         from app.models.geo_optimization import GeoOptimizationBusiness, GeoOptimizationUnit

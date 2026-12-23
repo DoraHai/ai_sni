@@ -326,8 +326,8 @@ class ExecutePatrolRunTests(unittest.IsolatedAsyncioTestCase):
         session.flush = AsyncMock()
         session.add = MagicMock()
 
-        # engines once, then active prompts empty, then any prompts empty
-        scalars_results = [[engine_row], [], []]
+        # No active prompts: never retry with an unfiltered query.
+        scalars_results = [[engine_row], []]
 
         async def scalars(_stmt):
             return scalars_results.pop(0) if scalars_results else []
@@ -356,6 +356,7 @@ class ExecutePatrolRunTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.status, "failed")
         self.assertIn("机会词", result.error or "")
+        self.assertEqual(session.scalars.await_count, 2)
 
     async def test_real_sample_counted(self):
         prompt = SimpleNamespace(id=1, question="q", tags=[], priority=1)

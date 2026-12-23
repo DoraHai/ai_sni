@@ -31,7 +31,7 @@ class PromptUpdate(BaseModel):
     priority: int | None = None
     tags: list[str] | None = None
     demand_note: str | None = None
-    status: Literal["active", "archived"] | None = None
+    status: Literal["active", "archived", "deleted"] | None = None
     question_group: str | None = Field(None, max_length=32)
     market: Literal["cn", "global", "both"] | None = None
     is_brand_probe: bool | None = None

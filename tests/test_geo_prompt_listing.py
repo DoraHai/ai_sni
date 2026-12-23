@@ -61,5 +61,35 @@ class ListGeoPromptsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("geo_prompts.status = 'active'", sql)
 
 
+def test_prompt_pause_resume_and_soft_delete(tmp_path, monkeypatch):
+    import asyncio
+    from test_advisor_scoped_writes import fixture_token, write_sandbox
+    from datetime import datetime
+    from app.models import GeoPrompt, GeoContentTask, GeoAnswerSnapshot
+
+    async def run():
+        async with write_sandbox(tmp_path, monkeypatch) as env:
+            async with env.factory() as session:
+                session.add(GeoAnswerSnapshot(id=101, tenant_id=10, prompt_id=10,
+                                              raw_text='existing answer', captured_at=datetime(2026, 1, 1)))
+                await session.commit()
+            admin = fixture_token(uid=2, native=True)
+            for status in ('archived', 'active', 'deleted'):
+                response = await env.request('PATCH', '/prompts/10', body={'status': status}, auth=admin)
+                assert response.status_code == 200, response.text
+                for params, visible in [({}, status != 'deleted'), ({'status': 'active'}, status == 'active')]:
+                    listing = await env.request('GET', '/prompts', params=params, auth=admin)
+                    assert listing.status_code == 200, listing.text
+                    assert (10 in {p['id'] for p in listing.json()['items']}) == visible
+            async with env.factory() as session:
+                assert (await session.get(GeoPrompt, 10)).status == 'deleted'
+                assert (await session.get(GeoContentTask, 10)).prompt_id == 10
+                answer = await session.get(GeoAnswerSnapshot, 101)
+                assert answer.prompt_id == 10 and answer.raw_text == 'existing answer'
+                assert (await session.get(GeoPrompt, 20)).status == 'active'
+
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
