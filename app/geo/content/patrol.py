@@ -696,7 +696,7 @@ async def execute_patrol_run(
             )
         summary["prompts"] = len(prompts)
         if not prompts:
-            raise ValueError("没有可巡检的提问，请先新增提问或开启监控")
+            raise ValueError("没有可巡检的机会词，请先新增提问或开启监控")
 
         from app.geo.content.business_profile import brand_names_for_profile, display_brand
         from app.models.geo_optimization import GeoOptimizationBusiness, GeoOptimizationUnit
