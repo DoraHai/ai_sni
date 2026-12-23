@@ -704,26 +704,49 @@ async function createArticle(row) {
   }
 }
 
-async function setStatus(row, status) {
+function monitoringChange(kind, scope) {
+  if (kind === 'enable') return { status: 'active', message: '已开启监控' }
+  if (kind === 'delete' && scope === 'question') {
+    return { status: 'deleted', message: '提问已移出列表，历史数据已保留' }
+  }
+  return { status: 'archived', message: '已暂停监控' }
+}
+
+async function changeMonitoring(kind, rows) {
+  const scope = layer.value
+  const owner = tenantId.value
+  const identity = session.token
+  const { status, message } = monitoringChange(kind, scope)
+  const patch = scope === 'business' ? patchGeoBusiness : scope === 'keyword' ? patchGeoUnit : patchGeoPrompt
+  if (kind === 'delete') {
+    const row = rows[0]
+    const label = scope === 'question' ? row.question : scope === 'keyword' ? unitLabel(row) : row.name
+    const target = rows.length === 1 ? `「${label}」` : `选中的 ${rows.length} 条记录`
+    const text = status === 'deleted'
+      ? `删除${target}？将停止监控并移出提问列表，保留历史回答和关联文章。`
+      : `将暂停${target}？数据不会物理删除。`
+    await ElMessageBox.confirm(text, rows.length === 1 ? '删除' : '批量删除', {
+      type: 'warning',
+      confirmButtonText: '删除',
+    })
+  }
+  const stillCurrent = () => owner === tenantId.value && scope === layer.value && identity === session.token
+  if (!stillCurrent()) return
   try {
-    if (layer.value === 'business') await patchGeoBusiness(tenantId.value, row.id, { status })
-    else if (layer.value === 'keyword') await patchGeoUnit(tenantId.value, row.id, { status })
-    else await patchGeoPrompt(tenantId.value, row.id, { status })
-    ElMessage.success(status === 'archived' ? '已暂停监控' : '已开启监控')
-    await loadAll()
-  } catch (e) {
-    ElMessage.error(e.message || '更新失败')
+    for (const row of rows) {
+      if (!stillCurrent()) return
+      await patch(owner, row.id, { status })
+      selectedIds.value = selectedIds.value.filter(id => id !== row.id)
+    }
+    ElMessage.success(message)
+  } finally {
+    if (stillCurrent()) await loadAll()
   }
 }
 
 async function removeRow(row) {
-  const label = layer.value === 'question' ? row.question : layer.value === 'keyword' ? unitLabel(row) : row.name
   try {
-    await ElMessageBox.confirm(`暂停并移出列表「${label}」？数据不会物理删除。`, '删除', {
-      type: 'warning',
-      confirmButtonText: '删除',
-    })
-    await setStatus(row, 'archived')
+    await changeMonitoring('delete', [row])
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error(e.message || '删除失败')
   }
@@ -781,21 +804,7 @@ async function batchAction(kind) {
       ElMessage.success(`已导出 ${rows.length} 条`)
       return
     }
-    const status = kind === 'enable' ? 'active' : 'archived'
-    if (kind === 'delete') {
-      await ElMessageBox.confirm(`将暂停选中的 ${rows.length} 条？数据不会物理删除。`, '批量删除', {
-        type: 'warning',
-        confirmButtonText: '删除',
-      })
-    }
-    for (const row of rows) {
-      if (layer.value === 'business') await patchGeoBusiness(tenantId.value, row.id, { status })
-      else if (layer.value === 'keyword') await patchGeoUnit(tenantId.value, row.id, { status })
-      else await patchGeoPrompt(tenantId.value, row.id, { status })
-    }
-    ElMessage.success(kind === 'enable' ? '已开启监控' : '已暂停监控')
-    selectedIds.value = []
-    await loadAll()
+    await changeMonitoring(kind, rows)
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error(e.message || '批量操作失败')
   }
