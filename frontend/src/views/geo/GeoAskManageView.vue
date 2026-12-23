@@ -938,6 +938,7 @@ onUnmounted(() => { ++coreGeneration; ++questionGeneration; closeEval(); documen
             </div>
           </div>
 
+          <div class="prompt-table-scroll">
           <table class="prompt-table">
             <thead>
               <tr v-if="layer === 'business'">
@@ -1062,6 +1063,7 @@ onUnmounted(() => { ++coreGeneration; ++questionGeneration; closeEval(); documen
               </tr>
             </tbody>
           </table>
+          </div>
 
           <div class="table-footer">
             <span>{{ tableMeta.footer }}</span>
@@ -1433,9 +1435,10 @@ onUnmounted(() => { ++coreGeneration; ++questionGeneration; closeEval(); documen
 }
 .batch-option:hover { background: var(--accent-soft); color: var(--accent); }
 .batch-option.danger:hover { background: #fff1f2; color: #ef4444; }
-.prompt-table { width: 100%; border-collapse: collapse; }
+.prompt-table-scroll { overflow-x: auto; }
+.prompt-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .prompt-table th, .prompt-table td {
-  padding: 13px 18px;
+  padding: 13px 12px;
   border-bottom: 1px solid var(--border);
   font-size: 13px;
   text-align: left;
@@ -1443,6 +1446,18 @@ onUnmounted(() => { ++coreGeneration; ++questionGeneration; closeEval(); documen
 }
 .prompt-table th { color: var(--muted); font-weight: 800; background: #fbfcff; }
 .prompt-table tbody tr:hover { background: #faf9ff; }
+.prompt-table td.kw {
+  min-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.prompt-table th:last-child, .prompt-table td:last-child:not(.empty-cell) {
+  position: sticky;
+  right: 0;
+  box-shadow: -1px 0 var(--border);
+}
+.prompt-table td:last-child { background: #fff; }
+.prompt-table tr:hover td:last-child { background: #faf9ff; }
 .prompt-table input[type="checkbox"] { width: 15px; height: 15px; }
 .th-help {
   display: inline-flex;
