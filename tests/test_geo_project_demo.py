@@ -116,10 +116,38 @@ def test_http_scoped_batch_and_formal_path_are_independent(env, batch):
                          (3, '模拟演示 ' + TOKEN, 16)):
         objects.append(Answer(id=20000+i, tenant_id=tid, prompt_id=83, engine='doubao', note=note,
             captured_at=datetime(2026, 11, 10), simulated=True, sample_mode='mock_persona', raw_text=TOKEN))
+    env.monkeypatch.setattr('app.geo.project_live_observations.now_utc_naive', lambda: datetime(2026, 11, 21))
+    def real(i, **changes):
+        fields = dict(id=21000+i, tenant_id=15, prompt_id=83, engine='doubao', mentions_brand=True,
+                      captured_at=datetime(2026, 11, 18, 16), simulated=False, sample_mode='openai_compat',
+                      raw_text='PRIVATE LIVE ANSWER', note='method=unprimed_json_v2 analysis=completed')
+        return Answer(**(fields | changes))
+    objects += [
+        real(1, captured_at=datetime(2026, 11, 18, 15, 59, 59)),
+        real(2), real(3, mentions_brand=False),
+        real(4, engine='deepseek', captured_at=datetime(2026, 11, 19, 16)),
+        real(5, prompt_id=85),
+        real(6, simulated=True), real(7, note='模拟 analysis=completed'),
+        real(8, note='analysis=needs_review'), real(9, sample_mode='manual'),
+        real(10, tenant_id=16), real(11, prompt_id=4),
+        real(12, captured_at=datetime(2026, 11, 22)),
+    ]
     env.save(*objects)
     response = get(env, '/overview', project=3, tenant=15, week_end='2026-11-16')
     assert response.status_code == 200, response.text
     data = response.json()['data']
+    live = data['live_observations']
+    assert (live['start_date'], live['end_date']) == ('2026-11-19', '2026-11-20')
+    assert [(day['date'], day['sample_count'], day['mention_rate']) for day in live['daily']] == [
+        ('2026-11-19', 2, 50.0), ('2026-11-20', 1, 100.0)]
+    assert [(engine['engine_key'], engine['sample_count']) for engine in live['engines']] == [
+        ('deepseek', 1), ('doubao', 2)]
+    assert live['brand_probe']['mentioned_count'] == 1
+    assert 'PRIVATE LIVE ANSWER' not in response.text
+    env.save(real(13, captured_at=datetime(2026, 11, 20, 16), mentions_brand=False))
+    updated = get(env, '/overview', project=3, tenant=15, week_end='2026-11-16').json()['data']['live_observations']
+    assert updated['daily'][-1]['date'] == '2026-11-21'
+    assert updated['daily'][-1]['mention_rate'] == 0
     assert data['demo_batch']['saved_sample_count'] == len(rows)
     assert 'SYNTHETIC BODY NOT IN DEMO' not in response.text
     assert data['weekly']['qualified_counts']['samples'] == 0

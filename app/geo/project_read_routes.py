@@ -257,10 +257,11 @@ async def project_response(resource, request, ctx, session):
     if resource in {'overview', 'visibility', 'summary', 'questions', 'question'}:
         data['open_week_progress'] = records.open_week_progress
     if resource == 'overview':
-        from app.geo.project_demo import load_demo_batch
-        demo = await load_demo_batch(session, records)
-        if demo is not None:
-            data['demo_batch'] = demo
+        from app.geo.project_demo import load_demo_batch, target
+        from app.geo.project_live_observations import load_live_observations
+        if target(records):
+            data['demo_batch'] = await load_demo_batch(session, records)
+            data['live_observations'] = await load_live_observations(session, records)
     return view.envelope(records, params, data, resource_basis)
 
 
