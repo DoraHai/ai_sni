@@ -91,5 +91,50 @@ def test_prompt_pause_resume_and_soft_delete(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
+def test_removed_business_and_keyword_hide_descendants_but_keep_history(tmp_path, monkeypatch):
+    import asyncio
+    from datetime import datetime
+
+    from app.models import GeoAnswerSnapshot, GeoContentTask, GeoOptimizationUnit, GeoPrompt
+    from test_advisor_scoped_writes import write_sandbox
+
+    async def run():
+        async with write_sandbox(tmp_path, monkeypatch) as env:
+            async with env.factory() as session:
+                session.add(GeoAnswerSnapshot(id=101, tenant_id=10, prompt_id=10,
+                                              raw_text="existing answer", captured_at=datetime(2026, 1, 1)))
+                await session.commit()
+
+            async def patch(resource, status):
+                response = await env.request("PATCH", resource + "/10", body={"status": status})
+                assert response.status_code == 200, response.text
+                assert response.json()["status"] == status
+
+            async def listed(resource):
+                response = await env.request("GET", resource, params={"status": ""})
+                assert response.status_code == 200, response.text
+                return 10 in {item["id"] for item in response.json()["items"]}
+
+            await patch("/optimization-units", "archived")
+            assert await listed("/optimization-units")
+            await patch("/optimization-units", "deleted")
+            assert not await listed("/optimization-units")
+            assert not await listed("/prompts")
+            assert await listed("/optimization-businesses")
+
+            await patch("/optimization-units", "active")
+            assert await listed("/prompts")
+            await patch("/optimization-businesses", "deleted")
+            for resource in ("/optimization-businesses", "/optimization-units", "/prompts"):
+                assert not await listed(resource)
+            async with env.factory() as session:
+                assert (await session.get(GeoOptimizationUnit, 10)).status == "active"
+                assert (await session.get(GeoPrompt, 10)).status == "active"
+                assert (await session.get(GeoContentTask, 10)).prompt_id == 10
+                assert (await session.get(GeoAnswerSnapshot, 101)).raw_text == "existing answer"
+
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
