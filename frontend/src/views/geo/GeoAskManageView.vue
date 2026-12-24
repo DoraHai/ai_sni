@@ -706,8 +706,9 @@ async function createArticle(row) {
 
 function monitoringChange(kind, scope) {
   if (kind === 'enable') return { status: 'active', message: '已开启监控' }
-  if (kind === 'delete' && scope === 'question') {
-    return { status: 'deleted', message: '提问已移出列表，历史数据已保留' }
+  if (kind === 'delete') {
+    const label = {business: '业务', keyword: '关键词', question: '提问'}[scope]
+    return { status: 'deleted', message: `${label}已移出列表，历史数据已保留` }
   }
   return { status: 'archived', message: '已暂停监控' }
 }
@@ -722,9 +723,8 @@ async function changeMonitoring(kind, rows) {
     const row = rows[0]
     const label = scope === 'question' ? row.question : scope === 'keyword' ? unitLabel(row) : row.name
     const target = rows.length === 1 ? `「${label}」` : `选中的 ${rows.length} 条记录`
-    const text = status === 'deleted'
-      ? `删除${target}？将停止监控并移出提问列表，保留历史回答和关联文章。`
-      : `将暂停${target}？数据不会物理删除。`
+    const affected = {business: '所选业务及其下属关键词和提问', keyword: '所选关键词及其下属提问', question: '所选提问'}[scope]
+    const text = `删除${target}？${affected}将停止监控并从列表移出，历史回答和关联文章会保留。`
     await ElMessageBox.confirm(text, rows.length === 1 ? '删除' : '批量删除', {
       type: 'warning',
       confirmButtonText: '删除',

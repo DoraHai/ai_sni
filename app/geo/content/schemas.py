@@ -57,7 +57,7 @@ class OptimizationBusinessCreate(BusinessProfileInput):
 class OptimizationBusinessUpdate(BusinessProfileInput):
     name: str | None = Field(None, min_length=1, max_length=120)
     description: str | None = None
-    status: Literal["active", "archived"] | None = None
+    status: Literal["active", "archived", "deleted"] | None = None
     sort_order: int | None = None
     profile: dict[str, Any] | None = None
 
@@ -75,7 +75,7 @@ class OptimizationUnitUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=120)
     keyword: str | None = Field(None, max_length=200)
     description: str | None = None
-    status: Literal["active", "archived"] | None = None
+    status: Literal["active", "archived", "deleted"] | None = None
     sort_order: int | None = None
     business_id: int | None = None
 

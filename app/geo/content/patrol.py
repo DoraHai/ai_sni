@@ -668,17 +668,20 @@ async def execute_patrol_run(
             brand_terms=getattr(tenant, "brand_terms", None),
         ) or [brand]
 
+        from app.geo.content.inventory import visible_prompt_inventory
+
+        visible_inventory = visible_prompt_inventory(row.tenant_id)
         if contract_plan:
             from app.geo.retest import validate_plan_prompts
             ids = {c['prompt_id'] for c in contract_plan['cells']}
             prompts = list(await session.scalars(select(GeoPrompt).where(
-                GeoPrompt.tenant_id == row.tenant_id, GeoPrompt.id.in_(ids)).order_by(GeoPrompt.id)))
+                GeoPrompt.tenant_id == row.tenant_id, GeoPrompt.id.in_(ids), visible_inventory).order_by(GeoPrompt.id)))
             validate_plan_prompts(contract_plan, prompts)
         elif advisor_prompt_ids is not None:
             # A paid advisor request never falls back to tenant-wide questions.
             prompts = list(await session.scalars(select(GeoPrompt).where(
                 GeoPrompt.tenant_id == row.tenant_id, GeoPrompt.status == "active",
-                GeoPrompt.id.in_(advisor_prompt_ids)).order_by(
+                GeoPrompt.id.in_(advisor_prompt_ids), visible_inventory).order_by(
                     GeoPrompt.priority.desc(), GeoPrompt.id.desc())))
             if {p.id for p in prompts} != set(advisor_prompt_ids):
                 raise ValueError("顾问检测问题已变化，请刷新后重试")
@@ -689,6 +692,7 @@ async def execute_patrol_run(
                     .where(
                         GeoPrompt.tenant_id == row.tenant_id,
                         GeoPrompt.status == "active",
+                        visible_inventory,
                     )
                     .order_by(GeoPrompt.priority.desc(), GeoPrompt.id.desc())
                     .limit(max(1, min(int(row.prompt_limit or 20), 50)))

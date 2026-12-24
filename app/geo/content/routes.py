@@ -37,6 +37,7 @@ from app.geo.content.generate_article import (
     to_markdown,
 )
 from app.geo.content.imports import import_facts_csv, import_prompts_csv
+from app.geo.content.inventory import removed_businesses, visible_prompt_inventory
 from app.geo.content.article_import import (
     ArticleImportError,
     MAX_FILE_BYTES,
@@ -1146,6 +1147,8 @@ async def list_optimization_businesses(
     stmt = await filter_query(session, ctx, stmt, GeoOptimizationBusiness)
     if status:
         stmt = stmt.where(GeoOptimizationBusiness.status == status)
+    else:
+        stmt = stmt.where(GeoOptimizationBusiness.status != "deleted")
     stmt = stmt.order_by(GeoOptimizationBusiness.sort_order.asc(), GeoOptimizationBusiness.id.desc())
     rows = list(await session.scalars(stmt))
     items = []
@@ -1156,6 +1159,7 @@ async def list_optimization_businesses(
             .where(
                 GeoOptimizationUnit.business_id == r.id,
                 GeoOptimizationUnit.tenant_id == tenant_id,
+                GeoOptimizationUnit.status != "deleted",
             )
         )
         items.append(_business_payload(r, unit_count=int(cnt or 0)))
@@ -1262,6 +1266,10 @@ async def list_optimization_units(
         stmt = stmt.where(GeoOptimizationUnit.business_id == business_id)
     if status:
         stmt = stmt.where(GeoOptimizationUnit.status == status)
+    else:
+        stmt = stmt.where(GeoOptimizationUnit.status != "deleted")
+    if status != "deleted":
+        stmt = stmt.where(GeoOptimizationUnit.business_id.not_in(removed_businesses(tenant_id)))
     stmt = stmt.order_by(GeoOptimizationUnit.sort_order.asc(), GeoOptimizationUnit.id.desc())
     rows = list(await session.scalars(stmt))
     items = []
@@ -1269,7 +1277,7 @@ async def list_optimization_units(
         cnt = await session.scalar(
             select(func.count())
             .select_from(GeoPrompt)
-            .where(GeoPrompt.unit_id == r.id, GeoPrompt.tenant_id == tenant_id)
+            .where(GeoPrompt.unit_id == r.id, GeoPrompt.tenant_id == tenant_id, GeoPrompt.status != "deleted")
         )
         items.append(_unit_payload(r, prompt_count=int(cnt or 0)))
     return {"items": items}
@@ -1287,6 +1295,7 @@ async def create_optimization_unit(
         select(GeoOptimizationBusiness).where(
             GeoOptimizationBusiness.id == req.business_id,
             GeoOptimizationBusiness.tenant_id == req.tenant_id,
+            GeoOptimizationBusiness.status != "deleted",
         )
     )
     if not biz:
@@ -1336,6 +1345,7 @@ async def update_optimization_unit(
             select(GeoOptimizationBusiness).where(
                 GeoOptimizationBusiness.id == data["business_id"],
                 GeoOptimizationBusiness.tenant_id == tenant_id,
+                GeoOptimizationBusiness.status != "deleted",
             )
         )
         if not biz:
@@ -2209,6 +2219,8 @@ async def list_prompts(
     stmt = select(GeoPrompt).where(GeoPrompt.tenant_id == tenant_id)
     from app.security.advisor_write_reads import filter_query
     stmt = await filter_query(session, ctx, stmt, GeoPrompt)
+    if status != "deleted":
+        stmt = stmt.where(visible_prompt_inventory(tenant_id))
     if active_inventory_only:
         stmt = (
             stmt.join(
@@ -2302,6 +2314,8 @@ async def create_prompt(
             select(GeoOptimizationUnit).where(
                 GeoOptimizationUnit.id == unit_id,
                 GeoOptimizationUnit.tenant_id == req.tenant_id,
+                GeoOptimizationUnit.status != "deleted",
+                GeoOptimizationUnit.business_id.not_in(removed_businesses(req.tenant_id)),
             )
         )
         if not unit:
@@ -2590,6 +2604,8 @@ async def update_prompt(
             select(GeoOptimizationUnit).where(
                 GeoOptimizationUnit.id == data["unit_id"],
                 GeoOptimizationUnit.tenant_id == tenant_id,
+                GeoOptimizationUnit.status != "deleted",
+                GeoOptimizationUnit.business_id.not_in(removed_businesses(tenant_id)),
             )
         )
         if not unit:
@@ -3860,7 +3876,12 @@ async def probe_answer_snapshot(
     from app.ai.deepseek import DeepSeekError, chat_json
 
     ctx.ensure_tenant(req.tenant_id)
-    prompt = await _get_prompt(session, req.prompt_id, req.tenant_id)
+    prompt = await session.scalar(select(GeoPrompt).where(
+        GeoPrompt.id == req.prompt_id, GeoPrompt.tenant_id == req.tenant_id,
+        GeoPrompt.status != "deleted", visible_prompt_inventory(req.tenant_id),
+    ))
+    if prompt is None:
+        raise HTTPException(404, "提问不存在或已移出监控列表")
     tenant = await _ensure_tenant_exists(session, req.tenant_id)
     tenant_llm = await resolve_llm_credentials(session, req.tenant_id)
     engine_rows = await _ensure_default_engines(session, req.tenant_id)

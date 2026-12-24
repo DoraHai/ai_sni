@@ -1,6 +1,7 @@
 """Scope and cost checks for the one admitted advisor visibility action."""
 from sqlalchemy import select
 
+from app.geo.content.inventory import visible_prompt_inventory
 from app.models import GeoProject, GeoPrompt, GeoOptimizationUnit, Tenant, User
 from app.security.advisor_scope import deny
 
@@ -131,7 +132,8 @@ async def check_visibility_scope(session, ctx, request, *, lock=True):
     units = select(GeoOptimizationUnit.id).where(
         GeoOptimizationUnit.tenant_id == ctx.tenant_id, GeoOptimizationUnit.business_id.in_(owned))
     query = select(GeoPrompt.id).where(GeoPrompt.tenant_id == ctx.tenant_id,
-        GeoPrompt.unit_id.in_(units), GeoPrompt.status == "active")
+        GeoPrompt.unit_id.in_(units), GeoPrompt.status == "active",
+        visible_prompt_inventory(ctx.tenant_id))
     frozen = getattr(request.state, "advisor_visibility_prompt_ids", None)
     if frozen is None:
         frozen = list(await session.scalars(query.order_by(

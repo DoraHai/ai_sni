@@ -110,7 +110,12 @@ def check_write_fields(rule: WriteRule, body: dict) -> None:
     from app.security.advisor_write_publish import VARIANTS, PUSH_BATCH
     action_lists = {VARIANTS: {"channels"}, PUSH_BATCH: {"targets"}}.get(rule.template, set())
     if "status" in body:
-        allowed = {"active", "archived", "paused"} if rule.template == '/api/v1/geo/projects/{project_id}' else {"active", "archived"}
+        allowed = {"active", "archived"}
+        if rule.template == "/api/v1/geo/projects/{project_id}":
+            allowed.add("paused")
+        if rule.template in {"/api/v1/geo/optimization-businesses/{business_id}",
+                             "/api/v1/geo/optimization-units/{unit_id}"}:
+            allowed.add("deleted")
         if body["status"] not in allowed:
             forbidden()
     if 'body_markdown' in body and isinstance(body['body_markdown'], str) and len(body['body_markdown']) > 500_000:
