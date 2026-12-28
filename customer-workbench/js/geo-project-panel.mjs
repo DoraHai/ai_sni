@@ -3,7 +3,7 @@ import {geoTabs, geoHome, geoResource, geoExecutions, geoStatus} from './geo-pro
 import {escapeText as esc} from './customer-display.mjs';
 import {geoQuestionFilters} from './geo-project-insights.mjs';
 import {demoWorkspaceMetrics, demoWorkspaceQuestions} from './geo-project-demo-workspace.mjs';
-import {geoDemoArea, isDemoProject, testOverviewDay} from './geo-project-demo.mjs';
+import {bindTrendHover, geoDemoArea, isDemoProject, testOverviewDay} from './geo-project-demo.mjs';
 export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate = () => true}) {
   const client = createGeoProjectClient({transport: host.transport, getContext: host.getContext});
   let node = null,
@@ -66,6 +66,7 @@ export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate 
         project_id: context.projectId, read_only: true}, demoFilter, {expanded: demoExpanded, selectedDay: demoDay, today}) +
         `<button data-geo="refresh">重新读取概览</button>${actionError ? `<p role="alert">${geoStatus({error: actionError})}</p>` : ''}`;
       lastDemoPaint = inputs;
+      bindTrendHover(node.querySelector?.('.geo-demo-trend-plot'));
       revealTrend();
       return;
     }

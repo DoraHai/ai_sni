@@ -99,6 +99,17 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
     await screenshot('demo-first-screen.png');
     assert(await p.$eval('.geo-demo-charts', (e) => e.getBoundingClientRect().bottom <= innerHeight), 'charts must fit desktop first screen');
     const lastSimulatedDay = testTrendDays(testOverviewDay()).at(-1);
+    const point = await p.$eval('[data-trend-date="2026-11-18"]', (el) => {
+      const bounds = el.getBoundingClientRect();
+      return {x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2};
+    });
+    await p.mouse.move(point.x, point.y);
+    assert.match(await p.$eval('[data-trend-tooltip]', (el) => el.innerText), /2026-11-18\s+提及率 68\.7%/);
+    assert.equal(await p.$eval('[data-trend-guide]', (el) => el.getAttribute('visibility')), 'visible');
+    assert.equal(await p.$eval('[data-geo-demo-day]', (el) => el.value), lastSimulatedDay.date);
+    await p.mouse.move(0, 0);
+    assert.equal(await p.$eval('[data-trend-tooltip]', (el) => el.hidden), true);
+
     assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /模拟数据/);
     assert.equal(await p.$eval('[data-geo-latest-rate] time', (e) => e.dateTime), lastSimulatedDay.date);
     await p.select('[data-geo-demo-day]', '2026-11-18');
