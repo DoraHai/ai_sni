@@ -32,5 +32,10 @@ test('the simulation replaces the live router outlet and implements local action
   assert.match(shell, /<GsnipersGeoSimulation v-if="isGsnipersTest"[^>]+>\s*<router-view v-else/)
   assert.match(view, /@click="refreshDetection"/)
   assert.match(view, /@click="generateReport"/)
-  assert.doesNotMatch(view, /from ['"][^'"]*\/api\/|\bfetch\(/)
+  const imports = [...view.matchAll(/import\s*\{([^}]+)\}\s*from ['"][^'"]*\/api\/[^'"]+['"]/g)]
+  assert.deepEqual(imports.flatMap(([, names]) => names.split(',').map(name => name.trim())), [
+    'listGeoBusinesses', 'listGeoPrompts', 'listGeoUnits',
+  ])
+  assert.match(view, /listGeoPrompts\(tenant, \{\}\)/)
+  assert.doesNotMatch(view, /fetch\(/)
 })
