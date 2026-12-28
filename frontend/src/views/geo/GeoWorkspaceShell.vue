@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GeoAccountBar from '../../components/GeoAccountBar.vue'
 import GeoAdvisorProjectPicker from '../../components/GeoAdvisorProjectPicker.vue'
@@ -10,8 +10,6 @@ import { canViewCockpit } from '../../utils/cockpitAccess'
 import { GEO_WORKBENCH_NAV } from '../../utils/geoPrototypeNavigation'
 import { GEO_DEMO_HOME, isGeoDemoIdentity, isGsnipersGeoTestIdentity } from '../../utils/geoDemoIdentity'
 import { canOpenInbox } from '../../utils/geoInboxSession.js'
-
-const GsnipersGeoSimulation = defineAsyncComponent(() => import('./GsnipersGeoSimulation.vue'))
 
 const isAdvisor = computed(() => !!advisorClaims(session.token) || session.user?.is_advisor === true)
 const advisorProjectId = ref(null)
@@ -179,8 +177,7 @@ onUnmounted(() => {
       <GeoAccountBar />
       <div class="geo-shell-content">
         <div v-if="isAdvisor" class="geo-project-toolbar"><GeoAdvisorProjectPicker :key="session.token" v-model="advisorProjectId" :tenant-id="session.tenantId" /></div>
-        <GsnipersGeoSimulation v-if="isGsnipersTest" :key="session.tenantId" />
-        <router-view v-else />
+        <router-view :key="isGsnipersTest ? 'gsnipers-test' : undefined" />
       </div>
     </main>
   </div>

@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { session } from '../store/session'
+import client from '../api/client'
+import { isGsnipersGeoTestIdentity } from '../utils/geoDemoIdentity'
 import { advisorClaims } from '../utils/geoAdvisorTenant.js'
 import { createDistributionInboxApi } from '../api/distributionInbox.js'
 import { publicationTime, reportedResult, safePublicationLink } from '../utils/articlePublicationGroups.js'
@@ -15,7 +17,16 @@ const api = createDistributionInboxApi({ getBusiness: (_module, tenant) => {
   if (tenant !== session.tenantId || (claims && (claims.scope_kind !== 'advisor_tenant' || claims.tid !== tenant))) return null
   return { token: session.token, revision: authRevision() }
 } })
-const model = createPublicationRecordsState(api, () => { revision.value++ })
+const model = createPublicationRecordsState({
+  publicationGroups(tenant, project, params, signal) {
+    if (isGsnipersGeoTestIdentity(session.user, session.tenantId)) {
+      return client.get('/api/v1/geo/distribution/v2/publication-groups', {
+        params: { ...params, tenant_id:tenant, scope_id:project }, signal,
+      })
+    }
+    return api.publicationGroups(tenant, project, params, signal)
+  },
+}, () => { revision.value++ })
 const state = computed(() => { revision.value; return { ...model.state } })
 function refresh() {
   return model.refresh({ tenantId: props.tenantId, projectId: props.projectId, taskId: props.taskId,

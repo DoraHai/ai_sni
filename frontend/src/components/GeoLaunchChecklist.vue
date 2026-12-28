@@ -22,7 +22,7 @@ const selected = computed(() => linked.value.find(row => row.id === selectedId.v
 const currentVariants = computed(() => (props.task?.variants || []).filter(v => v.article_version_id === props.task?.article?.id && !v.stale))
 const configured = computed(() => targets.value.filter(t => (t.accounts || []).some(a => a.has_credentials && a.push_kind)))
 const next = computed(() => selected.value ? executionNext(selected.value, detail.value, error.value) : null)
-const currentProof = computed(() => detail.value?.publication_evidence?.article_id === props.task?.article?.id ? detail.value.publication_evidence : null)
+const currentProof = computed(() => detail.value?.publication_evidence && detail.value.publication_evidence.article_id === props.task?.article?.id ? detail.value.publication_evidence : null)
 const canSubmit = computed(() => canSubmitGeoReview(session.user))
 const canDecide = computed(() => canDecideGeoReview(session.user))
 const isAdvisor = computed(() => !!advisorClaims(session.token) || session.user?.is_advisor === true)

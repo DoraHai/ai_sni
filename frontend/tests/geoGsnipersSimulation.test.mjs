@@ -25,17 +25,61 @@ test('the daily series continues the customer workbench values on the Beijing da
   assert.equal(Math.round(engines.reduce((total, engine) => total + engine.rate, 0) * 10 / 8) / 10, 69.6)
 })
 
-test('the simulation replaces the live router outlet and implements local actions', () => {
-  const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
-  const shell = source('../src/views/geo/GeoWorkspaceShell.vue')
-  const view = source('../src/views/geo/GsnipersGeoSimulation.vue')
-  assert.match(shell, /<GsnipersGeoSimulation v-if="isGsnipersTest"[^>]+>\s*<router-view v-else/)
-  assert.match(view, /@click="refreshDetection"/)
-  assert.match(view, /@click="generateReport"/)
-  const imports = [...view.matchAll(/import\s*\{([^}]+)\}\s*from ['"][^'"]*\/api\/[^'"]+['"]/g)]
-  assert.deepEqual(imports.flatMap(([, names]) => names.split(',').map(name => name.trim())), [
-    'listGeoBusinesses', 'listGeoPrompts', 'listGeoUnits',
-  ])
-  assert.match(view, /listGeoPrompts\(tenant, \{\}\)/)
-  assert.doesNotMatch(view, /fetch\(/)
+import { testWorkspaceInterceptor } from '../src/api/gsnipersAdapter.js'
+import { createWorkspace } from '../src/utils/gsnipersWorkspace.mjs'
+
+const inventory = {
+  'optimization-businesses': [{id:1,name:'Business'}],
+  'optimization-units': [{id:2,business_id:1,name:'Keyword'}],
+  prompts: [{id:3,question:'Original',unit_id:2},{id:4,question:'Paused',unit_id:2,status:'archived'}],
+}
+
+test('native routes and read-only inventory are isolated to the exact signed-in account',async () => {
+  const shell = readFileSync(new URL('../src/views/geo/GeoWorkspaceShell.vue',import.meta.url),'utf8')
+  assert.match(shell, /<router-view/)
+  assert.doesNotMatch(shell, /GsnipersGeoSimulation/)
+  const session = { token:'first', tenantId:15, user:{username:'gsnipers-test-customer',tenant_id:15} }
+  const reads = []
+  const intercept = testWorkspaceInterceptor(session, async url=>{
+    reads.push(url)
+    return {items:inventory[url.split('/').pop()]}
+  })
+  const send = async (path,method='get',data={})=>{
+    const config = intercept({url:'/api/v1/geo/'+path,method,data:JSON.stringify(data)})
+    return (await config.adapter(config)).data
+  }
+  await Promise.all([send('prompts'),send('citation-insights')])
+  assert.deepEqual(reads,Object.keys(inventory).map(key=>'/api/v1/geo/'+key))
+  await send('optimization-units/2','patch',{status:'deleted'})
+  assert.deepEqual((await send('prompts')).items,[])
+  assert.equal(inventory.prompts.length,2)
+  await assert.rejects(send('prompts','post',{tenant_id:16}),/跨客户/)
+  await assert.rejects(send('unknown','post'),/未发送/)
+  const stale = intercept({url:'/api/v1/geo/prompts',method:'post'})
+  session.token='second'
+  await assert.rejects(stale.adapter(stale),/登录状态/)
+  assert.deepEqual((await send('prompts')).items,inventory.prompts)
+  session.user.username='other'
+  assert.equal(intercept({url:'/api/v1/geo/prompts',method:'post'}).adapter,undefined)
+  session.user.username='gsnipers-test-customer'
+  session.tenantId=16
+  assert.equal(intercept({url:'/api/v1/geo/prompts',method:'post'}).adapter,undefined)
+})
+
+test('daily dashboard, citations, patrol, reports and publishing use the local workspace',()=>{
+  const handle = createWorkspace(inventory)
+  const call = (path,method='get',params={},body={})=>handle(path,method,params,body)
+  const dates = {date_from:'2026-11-18',date_to:'2026-11-19'}
+  assert.deepEqual(call('daily-metrics','get',dates).items.map(d=>Math.round(d.brand_mention_rate*1000)),[687,696])
+  const cite = call('citation-insights','get',dates)
+  assert.equal(cite.items.reduce((sum,r)=>sum+r.cite_count,0),cite.snapshots_with_citations)
+  assert.equal(call('reports/mention-trends','get',dates).total,16)
+  const {run} = call('visibility-patrol/runs','post')
+  assert.equal(call('visibility-patrol/runs/'+run.id).status,'succeeded')
+  assert.equal(run.total,8)
+  assert.equal(call('prompts','get',{business_id:1}).total,2)
+  const task = call('content-tasks','post',{}, {title:'test'})
+  assert.ok(call('content-tasks/'+task.id+'/generate','post').article.body_markdown)
+  call('content-tasks/'+task.id+'/push','post')
+  assert.equal(call('distribution/v2/publication-groups','get',{scope_id:3}).items[0].title,'test')
 })
