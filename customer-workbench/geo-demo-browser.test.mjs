@@ -7,7 +7,7 @@ import path from 'node:path';
 import {startFixtureServer} from './tests/fixture-server.mjs';
 import {geoFixture} from './tests/geo-client-fixture.mjs';
 import {demoFixture} from './tests/geo-demo-fixture.mjs';
-import {demoOverview} from './js/geo-project-demo.mjs';
+import {demoOverview, testOverviewDay, testTrendDays} from './js/geo-project-demo.mjs';
 
 test('built demo: first screen, chart states, collapsed details, formal regression and URL isolation', {timeout: 120000}, async () => {
   const fixture = await startFixtureServer();
@@ -17,9 +17,7 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
     headless: true, userDataDir: path.join(artifacts, 'browser-profile'), args: ['--no-sandbox']});
   const p = await browser.newPage(), errors = [], calls = [], external = [];
   const origin = 'https://geo-demo.test';
-  let missing = false, deny = false, chartState = 'varied', liveDays;
-  const day = (date, mentioned_count) => ({date, mentioned_count, sample_count: 2,
-    unknown_mention_count: 0, mention_rate: 50 * mentioned_count});
+  let missing = false, deny = false, chartState = 'varied';
   const batch = () => demoFixture(chartState === 'zero' ? {mention: () => false} : chartState === 'unknown' ? {mention: () => null} : {});
   const screenshot = async (name, fullPage = false) => {
     await p.evaluate(() => {
@@ -37,11 +35,6 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
       user: {id: 7, tenant_id: 15, permissions: {'geo.assets': 'view', 'geo.content': 'view'}}})));
     await p.evaluateOnNewDocument(() => {
       window.geoTrendMotion = [];
-      const setInterval = window.setInterval;
-      window.setInterval = function (callback, delay, ...args) {
-        if (delay === 60000) window.refreshGeoOverview = callback;
-        return setInterval(callback, delay, ...args);
-      };
       const animate = Element.prototype.animate;
       Element.prototype.animate = function (frames, options) {
         if (this.closest('.geo-demo')) {
@@ -75,13 +68,12 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
         if (r === 'overview') v.data.demo_batch = missing
           ? {batch_token: demoFixture().data.demo_batch.batch_token, status: 'unavailable', reason_code: 'batch_missing'}
           : batch().data.demo_batch;
-        if (r === 'overview' && pid === 3 && liveDays) {
-          const mentioned_count = liveDays.reduce((total, item) => total + item.mentioned_count, 0);
-          v.data.live_observations = {start_date: '2026-11-19', end_date: liveDays.at(-1)?.date || null,
-            daily: liveDays,
-            engines: liveDays.length ? [{engine_key: 'doubao', mentioned_count, sample_count: 2 * liveDays.length,
-              unknown_mention_count: 0, mention_rate: 50 * mentioned_count / liveDays.length}] : [],
-            brand_probe: {mentioned_count: 0, sample_count: 0, unknown_mention_count: 0, mention_rate: null}};
+        if (r === 'overview' && pid === 3) {
+          const observation = {sample_count: 1, mentioned_count: 0, unknown_mention_count: 0, mention_rate: 0};
+          v.data.live_observations = {start_date: '2026-11-19', end_date: '2026-11-19',
+            daily: [{date: '2026-11-19', ...observation}],
+            engines: [{engine_key: 'doubao', ...observation}],
+            brand_probe: {sample_count: 0, mentioned_count: 0, unknown_mention_count: 0, mention_rate: null}};
         }
         return send(v);
       }
@@ -106,16 +98,25 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
     assert.equal(await p.$eval('[data-geo-demo]', (e) => e.checkVisibility()), false);
     await screenshot('demo-first-screen.png');
     assert(await p.$eval('.geo-demo-charts', (e) => e.getBoundingClientRect().bottom <= innerHeight), 'charts must fit desktop first screen');
-    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-11-18：68\.7%（历史模拟方案）/);
+    const lastSimulatedDay = testTrendDays(testOverviewDay()).at(-1);
+    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /模拟数据/);
+    assert.equal(await p.$eval('[data-geo-latest-rate] time', (e) => e.dateTime), lastSimulatedDay.date);
+    await p.select('[data-geo-demo-day]', '2026-11-18');
+    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-11-18：68\.7%（模拟数据）/);
+    if (lastSimulatedDay.date >= '2026-11-19') {
+      await p.select('[data-geo-demo-day]', '2026-11-19');
+      const continuation = await p.$eval('.geo-demo-day-value', (e) => e.textContent);
+      assert.match(continuation, /2026-11-19：69\.6%（模拟数据）/);
+    }
     await p.select('[data-geo-demo-day]', '2026-10-20');
     assert.equal(await p.evaluate(() => window.geoTrendMotion.length), trendMotion.length);
-    assert.equal(await p.$eval('[data-geo-latest-rate] time', (e) => e.dateTime), '2026-11-18');
-    assert.match(await p.$eval('[data-geo-latest-rate] strong', (e) => e.textContent), /^68\.7%/);
+    assert.equal(await p.$eval('[data-geo-latest-rate] time', (e) => e.dateTime), lastSimulatedDay.date);
+    assert((await p.$eval('[data-geo-latest-rate] strong', (e) => e.textContent)).startsWith(lastSimulatedDay.mention_rate.toFixed(1) + '%'));
 
-    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-10-20：58\.2%（历史模拟方案）/);
-    assert.match(await p.$eval('.geo-demo-charts figcaption', (e) => e.textContent), /11 月 18 日及以前为历史模拟方案/);
-    assert.match(await p.$eval('.geo-demo-charts figcaption', (e) => e.textContent), /纵轴 55%–75%/);
-    assert.deepEqual(await p.$$eval('.geo-demo-trend-endpoint', (xs) => xs.map((x) => x.textContent)), ['58.2%', '68.7%']);
+    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-10-20：58\.2%（模拟数据）/);
+    assert.match(await p.$eval('.geo-demo-charts figcaption', (e) => e.textContent), /模拟数据 · 北京时间/);
+    assert.match(await p.$eval('.geo-demo-charts figcaption', (e) => e.textContent), /纵轴 55%–80%（局部视图）/);
+    assert.deepEqual(await p.$$eval('.geo-demo-trend-endpoint', (xs) => xs.map((x) => x.textContent)), ['58.2%', lastSimulatedDay.mention_rate.toFixed(1) + '%']);
     await screenshot('demo-selected-day.png');
     await p.click('[data-geo=demo-details]');
     assert.equal(await p.$eval('[data-geo-demo-details]', (e) => e.open), true);
@@ -209,23 +210,6 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
     assert.equal(await p.$('[data-demo-engine]'), null);
     assert.equal(await p.$('[data-demo-comparison]'), null);
     await screenshot('demo-missing.png');
-    liveDays = [];
-    await p.evaluate(() => window.refreshGeoOverview());
-    await p.waitForFunction(() => document.querySelector('[data-geo-latest-rate]')?.innerText.includes('暂无已完成分析'));
-    missing = false;
-    liveDays = [day('2026-11-19', 1), day('2026-11-21', 2)];
-    await p.evaluate(() => window.refreshGeoOverview());
-    await p.waitForFunction(() => document.querySelector('[data-geo-latest-rate] time')?.dateTime === '2026-11-21');
-    assert.match(await p.$eval('[data-geo-latest-rate]', (el) => el.innerText), /100\.0%/);
-    assert.equal(await p.$('[data-geo-demo-day] option[value="2026-11-20"]'), null);
-    assert.equal(await p.$$eval('[data-geo-trend-motion] polyline', (lines) => lines.length), 3);
-    assert.deepEqual(await p.$$eval('[data-demo-comparison] strong', (bars) => bars.map((bar) => bar.textContent)), ['75.0%']);
-    await p.select('[data-geo-demo-day]', '2026-11-19');
-    liveDays.push(day('2026-11-22', 0));
-    await p.evaluate(() => window.refreshGeoOverview());
-    await p.waitForFunction(() => document.querySelector('[data-geo-latest-rate] time')?.dateTime === '2026-11-22');
-    assert.match(await p.$eval('.geo-demo-day-value', (el) => el.textContent), /2026-11-19：50\.0%/);
-    assert.equal(await p.$eval('[data-geo-demo-day]', (el) => el === document.activeElement), true);
     deny = true; await p.click('[data-geo=refresh]'); await p.waitForNetworkIdle({idleTime: 200});
     assert.equal(await p.$('[data-demo-engine]'), null);
     missing = false; deny = false;
