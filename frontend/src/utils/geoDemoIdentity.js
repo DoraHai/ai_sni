@@ -9,3 +9,10 @@ export function isGeoDemoIdentity(user, tenantId) {
     && Number(user?.tenant_id) === GEO_DEMO_TENANT_ID
     && Number(tenantId) === GEO_DEMO_TENANT_ID
 }
+
+
+export function isGsnipersGeoTestIdentity(user, tenantId) {
+  return user?.username === 'gsnipers-test-customer'
+    && Number(user.tenant_id) === 15
+    && Number(tenantId) === 15
+}

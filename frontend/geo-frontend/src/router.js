@@ -4,7 +4,7 @@ import { GEO_WORKBENCH_START } from '../../src/utils/geoPrototypeNavigation'
 import { loginUrl } from '../../src/auth/loginRedirect'
 import { geoLoginRedirectPath } from './authRedirect'
 import { geoSessionRouteDecision } from './authRouteDecision'
-import { GEO_DEMO_HOME, isGeoDemoIdentity } from '../../src/utils/geoDemoIdentity'
+import { GEO_DEMO_HOME, isGeoDemoIdentity, isGsnipersGeoTestIdentity } from '../../src/utils/geoDemoIdentity'
 
 const geoMeta = (title, extra = {}) => ({
   title,
@@ -119,6 +119,8 @@ function sessionRouteDecision(to) {
 router.beforeEach((to) => {
   const decision = sessionRouteDecision(to)
   if (decision !== true) return decision
+  if (to.path === '/distribution-inbox' && isGsnipersGeoTestIdentity(session.user, session.tenantId))
+    return '/geo/external-publications'
   if (
     isGeoDemoIdentity(session.user, session.tenantId)
     && to.path.startsWith('/geo')
