@@ -151,10 +151,20 @@ function demoCharts(g, selectedDay, days) {
       <div data-geo-trend-motion aria-hidden="true">
         <svg viewBox="0 0 640 174">
           <polyline points="${days.map((d, i) => `${x(i)},${y(d.mention_rate)}`).join(' ')}" fill="none" stroke="#16766b" stroke-width="2.5" stroke-linejoin="round"/>
-          ${days.map((d, i) => `<circle cx="${x(i)}" cy="${y(d.mention_rate)}" r="${d === selected ? 5 : d === first || d === last ? 4 : 2.5}" fill="#16766b"><title>${esc(describe(d))}</title></circle>`).join('')}
+          ${days.map((d, i) => `<circle data-trend-date="${d.date}" data-trend-rate="${rate(d)}" cx="${x(i)}" cy="${y(d.mention_rate)}" r="${d === selected ? 5 : d === first || d === last ? 4 : 2.5}" fill="#16766b"/>`).join('')}
           <text class="geo-demo-trend-endpoint" x="46" y="${y(first.mention_rate) - 10}">${rate(first)}</text>
           <text class="geo-demo-trend-endpoint" x="610" y="${y(last.mention_rate) - 10}" text-anchor="end">${rate(last)}</text>
         </svg>
+      </div>
+      <svg class="geo-trend-hover-layer" viewBox="0 0 640 174" aria-hidden="true">
+        <g data-trend-guide visibility="hidden">
+          <line y1="26" y2="146" stroke="#16766b" stroke-dasharray="3 4" opacity=".55"/>
+          <circle r="5" fill="#16766b" stroke="white" stroke-width="2"/>
+        </g>
+      </svg>
+      <div class="geo-trend-tooltip" data-trend-tooltip hidden aria-hidden="true">
+        <div data-trend-tooltip-date></div>
+        <strong data-trend-tooltip-rate></strong>
       </div>
     </div>
     <label class="geo-demo-day">查看日期 <select data-geo-demo-day aria-label="查看趋势日期">${days.map((d) => `<option value="${d.date}" ${d === selected ? 'selected' : ''}>${d.date}</option>`).join('')}</select></label>
@@ -162,6 +172,66 @@ function demoCharts(g, selectedDay, days) {
   </figure>`;
   return `<div class="geo-demo-charts">${trend}<figure aria-label="普通问题每引擎提及率"><figcaption>模型接口类别对比 <small>普通问题 · 提及 / 已保存样本</small></figcaption><div class="geo-demo-engine-bars">${g.engines.map((c, i) => `<div data-demo-comparison="${c.engine_key}"><span>${demoEngines[i][1]}</span><span class="geo-demo-track" aria-hidden="true"><i style="width:${c.mention_rate}%"></i></span><strong>${rate(c)}</strong><small>${c.mentioned_count}/${c.sample_count} · 未判定 ${c.unknown_mention_count}</small></div>`).join('')}</div></figure></div>`;
 }
+export function bindTrendHover(plot) {
+  if (!plot) return;
+  const svg = plot.querySelector('.geo-trend-hover-layer');
+  const guide = svg.querySelector('[data-trend-guide]');
+  const marker = guide.querySelector('circle');
+  const tooltip = plot.querySelector('[data-trend-tooltip]');
+  const tooltipDate = tooltip.querySelector('[data-trend-tooltip-date]');
+  const tooltipRate = tooltip.querySelector('[data-trend-tooltip-rate]');
+  const points = [...plot.querySelectorAll('[data-trend-date]')].map((el) => ({
+    x: Number(el.getAttribute('cx')), y: Number(el.getAttribute('cy')),
+    date: el.dataset.trendDate, rate: el.dataset.trendRate,
+  }));
+  const first = points[0], last = points.at(-1);
+  const position = svg.createSVGPoint();
+  let highlighted = null;
+
+  function hide() {
+    highlighted = null;
+    tooltip.hidden = true;
+    guide.setAttribute('visibility', 'hidden');
+  }
+
+  function inspect(event) {
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    position.x = event.clientX;
+    position.y = event.clientY;
+    const {x, y} = position.matrixTransform(matrix.inverse());
+    if (x < first.x - 6 || x > last.x + 6 || y < 20 || y > 151) {
+      hide();
+      return;
+    }
+    const fraction = Math.max(0, Math.min(1, (x - first.x) / (last.x - first.x)));
+    const point = points[Math.round(fraction * (points.length - 1))];
+    if (point === highlighted) return;
+    highlighted = point;
+    guide.setAttribute('transform', `translate(${point.x},0)`);
+    marker.setAttribute('cy', point.y);
+    guide.setAttribute('visibility', 'visible');
+    tooltipDate.textContent = point.date;
+    tooltipRate.textContent = `提及率 ${point.rate}`;
+    tooltip.hidden = false;
+
+    position.x = point.x;
+    position.y = point.y;
+    const anchor = position.matrixTransform(matrix);
+    const bounds = plot.getBoundingClientRect();
+    const width = tooltip.offsetWidth;
+    const left = Math.max(0, Math.min(plot.clientWidth - width, anchor.x - bounds.left - width / 2));
+    const top = Math.max(0, anchor.y - bounds.top - tooltip.offsetHeight - 12);
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  }
+
+  plot.addEventListener('pointermove', inspect);
+  plot.addEventListener('pointerdown', inspect);
+  plot.addEventListener('pointerleave', hide);
+  plot.addEventListener('pointercancel', hide);
+}
+
 const time = (s) => new Date(s).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', hour12: false});
 export function geoDemoArea(value, filter = {}, {expanded = false, selectedDay = null, today = testOverviewDay()} = {}) {
   const d = demoProjection(value);
