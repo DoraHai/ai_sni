@@ -12,7 +12,10 @@ import {
 import { reportParams, rateLabel, SOURCE_LABELS, safeFilename } from '../../utils/geoReport'
 import { shanghaiDate } from '../../utils/geoDate'
 
+import { session } from '../../store/session'
+import { isGsnipersGeoTestIdentity } from '../../utils/geoDemoIdentity'
 const { tenantId } = useGeoTenant()
+const testing = computed(() => isGsnipersGeoTestIdentity(session.user, tenantId.value))
 const today = shanghaiDate()
 const period = ref([`${today.slice(0, 7)}-01`, today])
 const projectId = ref('')
@@ -20,7 +23,7 @@ const businessId = ref('')
 const projects = ref([])
 const businesses = ref([])
 const granularity = ref('day')
-const source = ref('real')
+const source = ref(testing.value ? 'simulated' : 'real')
 const trends = ref([])
 const citations = ref([])
 const sections = ref([])
@@ -94,12 +97,15 @@ async function download(format) {
   try {
     const targetTenant = tenantId.value
     const targetParams = { ...params.value }
-    const blob = await downloadGeoReport(targetTenant, format, targetParams)
+    if (testing.value && format === 'pdf') return window.print()
+    const blob = testing.value ? new Blob(['\ufeff引擎,周期,提及数,样本数,提及率\n' +
+      trends.value.map(r => [r.engine,r.bucket,r.mentions,r.samples,rateLabel(r)].join(',')).join('\n')],
+      {type:'text/csv;charset=utf-8'}) : await downloadGeoReport(targetTenant, format, targetParams)
     if (targetTenant !== tenantId.value || targetParams.project_id !== params.value.project_id || targetParams.business_id !== params.value.business_id) return
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = safeFilename(period.value[0], period.value[1], format === 'pdf' ? '报告' : '明细')
+    a.download = testing.value ? "GEO-模拟明细.csv" : safeFilename(period.value[0], period.value[1], format === 'pdf' ? '报告' : '明细')
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch (e) { ElMessage.error(e.message || '下载失败') }
@@ -136,7 +142,7 @@ onMounted(async () => { await loadChoices(); await loadData() })
         <el-select v-model="projectId" placeholder="全部项目" clearable style="width:180px"><el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" /></el-select>
         <el-select v-model="businessId" placeholder="全部业务" clearable style="width:180px"><el-option v-for="b in scopedBusinesses" :key="b.id" :label="b.name" :value="b.id" /></el-select>
         <el-date-picker v-model="period" class="report-period" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期（北京）" end-placeholder="结束日期（北京）" />
-        <el-button @click="download('xlsx')">导出 Excel</el-button>
+        <el-button @click="download('xlsx')">{{ testing ? '导出 CSV' : '导出 Excel' }}</el-button>
         <el-button type="primary" @click="download('pdf')">生成 GEO 报告 (PDF)</el-button>
         <el-button @click="importOpen = true">批量上传发布链接</el-button>
       </div>
