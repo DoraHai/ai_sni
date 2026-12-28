@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GeoAccountBar from '../../components/GeoAccountBar.vue'
 import GeoAdvisorProjectPicker from '../../components/GeoAdvisorProjectPicker.vue'
@@ -8,8 +8,10 @@ import { advisorClaims } from '../../utils/geoAdvisorTenant.js'
 import { session } from '../../store/session'
 import { canViewCockpit } from '../../utils/cockpitAccess'
 import { GEO_WORKBENCH_NAV } from '../../utils/geoPrototypeNavigation'
-import { GEO_DEMO_HOME, isGeoDemoIdentity } from '../../utils/geoDemoIdentity'
+import { GEO_DEMO_HOME, isGeoDemoIdentity, isGsnipersGeoTestIdentity } from '../../utils/geoDemoIdentity'
 import { canOpenInbox } from '../../utils/geoInboxSession.js'
+
+const GsnipersGeoSimulation = defineAsyncComponent(() => import('./GsnipersGeoSimulation.vue'))
 
 const isAdvisor = computed(() => !!advisorClaims(session.token) || session.user?.is_advisor === true)
 const advisorProjectId = ref(null)
@@ -27,6 +29,7 @@ const geoNavHover = ref(false)
 const isMobile = ref(false)
 const isEditor = computed(() => /^\/geo\/tasks\/[^/]+/.test(route.path))
 const showCockpitShortcut = computed(() => canViewCockpit(session.permissions))
+const isGsnipersTest = computed(() => isGsnipersGeoTestIdentity(session.user, session.tenantId))
 const isDemoIdentity = computed(() => isGeoDemoIdentity(session.user, session.tenantId))
 const visibleNavigation = computed(() => (
   isDemoIdentity.value
@@ -126,7 +129,7 @@ onUnmounted(() => {
         <button class="geo-mobile-close" type="button" aria-label="关闭 GEO 导航" @click.stop="mobileOpen = false">×</button>
       </div>
       <nav class="geo-shell-nav">
-        <router-link v-if="canOpenInbox(session)" class="geo-shell-nav-item geo-inbox-link" to="/distribution-inbox">多号通回传</router-link>
+        <router-link v-if="!isGsnipersTest && canOpenInbox(session)" class="geo-shell-nav-item geo-inbox-link" to="/distribution-inbox">多号通回传</router-link>
         <router-link v-if="session.canView('geo.content')" class="geo-shell-nav-item geo-inbox-link" :class="{ active: route.path === '/geo/external-publications' }" to="/geo/external-publications">发布记录</router-link>
         <div class="geo-nav-section-title">GEO 增长工作流</div>
         <section v-for="(group, groupIndex) in visibleNavigation" :key="group.label" class="geo-nav-group">
@@ -176,7 +179,8 @@ onUnmounted(() => {
       <GeoAccountBar />
       <div class="geo-shell-content">
         <div v-if="isAdvisor" class="geo-project-toolbar"><GeoAdvisorProjectPicker :key="session.token" v-model="advisorProjectId" :tenant-id="session.tenantId" /></div>
-        <router-view />
+        <GsnipersGeoSimulation v-if="isGsnipersTest" :key="session.tenantId" />
+        <router-view v-else />
       </div>
     </main>
   </div>
