@@ -1,6 +1,9 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { listGeoBusinesses, listGeoPrompts, listGeoUnits } from '../../api/geoContent'
+import { session } from '../../store/session'
+import { isGsnipersGeoTestIdentity } from '../../utils/geoDemoIdentity'
 import { GEO_WORKBENCH_NAV } from '../../utils/geoPrototypeNavigation'
 import { beijingToday, simulatedEngineRates, testTrendDays } from '../../utils/gsnipersGeoScenario.mjs'
 
@@ -11,8 +14,14 @@ const title = computed(() => GEO_WORKBENCH_NAV.flatMap(group => group.children)
 const range = ref(14)
 const today = ref(beijingToday())
 let dayTimer
-onMounted(() => { dayTimer = window.setInterval(() => { today.value = beijingToday() }, 60000) })
-onUnmounted(() => window.clearInterval(dayTimer))
+onMounted(() => {
+  dayTimer = window.setInterval(() => { today.value = beijingToday() }, 60000)
+  void loadQuestionInventory()
+})
+onUnmounted(() => {
+  inventoryRequest++
+  window.clearInterval(dayTimer)
+})
 
 const days = computed(() => testTrendDays(today.value).slice(-range.value))
 const engines = computed(() => simulatedEngineRates(days.value))
@@ -29,11 +38,47 @@ const trendPoints = computed(() => days.value.map((day, index) => ({
 const notice = ref('')
 const simulationRuns = ref([])
 const reports = ref([])
-const questions = ref([
-  {id: 1, title: 'Gsnipers 自动化获客平台是什么？', enabled: true},
-  {id: 2, title: '如何在一个平台管理 SEO、SEM 和 GEO？', enabled: true},
-  {id: 3, title: 'AI 自动化获客平台适合哪些团队？', enabled: true},
-])
+const questions = ref([])
+const businesses = ref([])
+const units = ref([])
+const inventoryState = ref('loading')
+const businessFilter = ref('')
+const unitFilter = ref('')
+const search = ref('')
+let inventoryRequest = 0
+
+const unitsInBusiness = computed(() => units.value.filter(unit => !businessFilter.value || unit.business_id === businessFilter.value))
+const visibleQuestions = computed(() => questions.value.filter(question => {
+  const unit = units.value.find(item => item.id === question.unit_id)
+  return (!businessFilter.value || unit?.business_id === businessFilter.value)
+    && (!unitFilter.value || question.unit_id === unitFilter.value)
+    && question.title.toLowerCase().includes(search.value.trim().toLowerCase())
+}))
+const unitName = id => units.value.find(unit => unit.id === id)?.name || '未归类'
+
+async function loadQuestionInventory() {
+  const tenant = session.tenantId, token = session.token
+  if (!isGsnipersGeoTestIdentity(session.user, tenant)) return
+  const stamp = ++inventoryRequest
+  const current = () => stamp === inventoryRequest && session.tenantId === tenant && session.token === token
+    && isGsnipersGeoTestIdentity(session.user, session.tenantId)
+  inventoryState.value = 'loading'
+  try {
+    const [promptList, businessList, unitList] = await Promise.all([
+      listGeoPrompts(tenant, {}), listGeoBusinesses(tenant, {status: ''}), listGeoUnits(tenant, {status: ''}),
+    ])
+    if (!current()) return
+    questions.value = promptList.items.map(row => ({
+      id: row.id, title: row.question, unit_id: row.unit_id, enabled: row.status === 'active',
+    }))
+    businesses.value = businessList.items
+    units.value = unitList.items
+    inventoryState.value = 'ready'
+  } catch {
+    if (current()) inventoryState.value = 'error'
+  }
+}
+
 const newQuestion = ref('')
 const enginesEnabled = ref(Object.fromEntries(simulatedEngineRates([{mention_rate: 68.7}]).map(engine => [engine.name, true])))
 const articles = ref([{id: 1, title: 'AI 自动化获客方案', state: '草稿'}])
@@ -50,6 +95,10 @@ const savingSections = ['projects', 'brand', 'knowledge', 'structure', 'placemen
 const pct = value => value.toFixed(1) + '%'
 
 function refreshDetection() {
+  if (inventoryState.value !== 'ready') {
+    notice.value = '请先完成测试提问读取。'
+    return
+  }
   const questionCount = questions.value.filter(question => question.enabled).length
   const engineCount = Object.values(enginesEnabled.value).filter(Boolean).length
   if (!questionCount || !engineCount) {
@@ -65,7 +114,7 @@ function addQuestion() {
   const value = newQuestion.value.trim()
   if (!value) return
   const id = Math.max(0, ...questions.value.map(row => row.id)) + 1
-  questions.value.push({id, title: value, enabled: true})
+  questions.value.push({id, title: value, unit_id: unitFilter.value || null, enabled: true})
   newQuestion.value = ''
 }
 
@@ -147,9 +196,26 @@ function publish(article) {
       <ul><li v-for="report in reports" :key="report.id">{{ report.period }} <button @click="downloadReport(report)">下载 CSV</button></li></ul>
     </article>
     <article v-else-if="section === 'questions'" class="simulation-card">
-      <h2>测试提问</h2>
-      <form @submit.prevent="addQuestion"><label>提问 <input v-model="newQuestion" required maxlength="150"></label><button>新增测试提问</button></form>
-      <ul><li v-for="question in questions" :key="question.id"><label><input v-model="question.enabled" type="checkbox"> {{ question.title }}</label></li></ul>
+      <h2>提问列表</h2>
+      <p>沿用现有提问，新增提问和监控状态只在本次模拟会话生效。</p>
+      <p v-if="inventoryState === 'loading'" role="status">正在读取提问…</p>
+      <p v-else-if="inventoryState === 'error'" role="alert">提问读取失败。<button @click="loadQuestionInventory">重试</button></p>
+      <template v-else>
+        <div class="simulation-filters">
+          <label>业务 <select v-model="businessFilter" @change="unitFilter = ''"><option value="">全部业务</option><option v-for="business in businesses" :key="business.id" :value="business.id">{{ business.name }}</option></select></label>
+          <label>关键词 <select v-model="unitFilter"><option value="">全部关键词</option><option v-for="unit in unitsInBusiness" :key="unit.id" :value="unit.id">{{ unit.name }}</option></select></label>
+          <label>搜索提问 <input v-model="search" type="search"></label>
+        </div>
+        <form @submit.prevent="addQuestion"><label>提问 <input v-model="newQuestion" required maxlength="150"></label> <button>新增测试提问</button></form>
+        <p v-if="!visibleQuestions.length">当前筛选下暂无提问。</p>
+        <table v-else class="simulation-questions">
+          <thead><tr><th scope="col">提问</th><th scope="col">关键词</th><th scope="col">模拟监控</th></tr></thead>
+          <tbody><tr v-for="question in visibleQuestions" :key="question.id">
+            <td>{{ question.title }}</td><td>{{ unitName(question.unit_id) }}</td>
+            <td><label><input v-model="question.enabled" type="checkbox" :aria-label="question.title + '的模拟监控状态'"> {{ question.enabled ? '监控中' : '已暂停' }}</label></td>
+          </tr></tbody>
+        </table>
+      </template>
       <p v-for="run in simulationRuns" :key="run.id">模拟检测 · {{ run.date }} · {{ run.scope }} · {{ run.rate }}</p>
     </article>
     <article v-else-if="section === 'competitors'" class="simulation-card">
@@ -196,4 +262,7 @@ button, select, input { padding: 6px 10px; border: 1px solid #ded8ea; border-rad
 button { cursor: pointer; background: #f3ecff; color: #48218c; }
 button:disabled { opacity: .5; cursor: default; }
 form, li { margin: 8px 0; }
+.simulation-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.simulation-questions { width: 100%; border-collapse: collapse; }
+.simulation-questions th, .simulation-questions td { padding: 8px; text-align: left; border-bottom: 1px solid #e7e3ef; }
 </style>
