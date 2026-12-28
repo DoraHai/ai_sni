@@ -3,7 +3,7 @@ import {geoTabs, geoHome, geoResource, geoExecutions, geoStatus} from './geo-pro
 import {escapeText as esc} from './customer-display.mjs';
 import {geoQuestionFilters} from './geo-project-insights.mjs';
 import {demoWorkspaceMetrics, demoWorkspaceQuestions} from './geo-project-demo-workspace.mjs';
-import {geoDemoArea, isDemoProject} from './geo-project-demo.mjs';
+import {geoDemoArea, isDemoProject, testOverviewDay} from './geo-project-demo.mjs';
 export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate = () => true}) {
   const client = createGeoProjectClient({transport: host.transport, getContext: host.getContext});
   let node = null,
@@ -58,11 +58,12 @@ export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate 
     const mode = isDemoProject(context) ? `<nav class="geo-view-modes" aria-label="GEO 数据模式"><button data-geo="mode" data-view="demo" aria-pressed="${demoView()}">总览模式</button><button data-geo="mode" data-view="formal" aria-pressed="${!demoView()}">详细模式</button></nav>` : '';
     if (demoView()) {
       const overview = slots.overview?.value;
-      const inputs = [node, overview, context.tenantId, context.projectId, demoFilter, demoExpanded, demoDay, actionError];
+      const today = testOverviewDay();
+      const inputs = [node, overview, today, context.tenantId, context.projectId, demoFilter, demoExpanded, demoDay, actionError];
       // Other project reads can finish while the chart is animating.
       if (lastDemoPaint?.every((value, index) => Object.is(value, inputs[index]))) return;
       node.innerHTML = mode + geoDemoArea(overview || {tenant_id: context.tenantId,
-        project_id: context.projectId, read_only: true}, demoFilter, {expanded: demoExpanded, selectedDay: demoDay}) +
+        project_id: context.projectId, read_only: true}, demoFilter, {expanded: demoExpanded, selectedDay: demoDay, today}) +
         `<button data-geo="refresh">重新读取概览</button>${actionError ? `<p role="alert">${geoStatus({error: actionError})}</p>` : ''}`;
       lastDemoPaint = inputs;
       revealTrend();
@@ -196,10 +197,9 @@ export function createGeoProjectPanel({host, onNavigate = () => {}, canNavigate 
       const value = await pending;
       if (disposed || stamp !== epoch || !demoView() || editingFilters()) return;
       const current = slots.overview?.value;
-      if (current && JSON.stringify(current.data.live_observations) === JSON.stringify(value.data.live_observations) &&
-          current.data.demo_batch?.basis?.fingerprint === value.data.demo_batch?.basis?.fingerprint &&
-          current.data.demo_batch?.reason_code === value.data.demo_batch?.reason_code) return;
-      slots.overview = {value, loading: false, error: null};
+      if (!current || current.data.demo_batch?.basis?.fingerprint !== value.data.demo_batch?.basis?.fingerprint ||
+          current.data.demo_batch?.reason_code !== value.data.demo_batch?.reason_code)
+        slots.overview = {value, loading: false, error: null};
       actionError = null;
       const dateFocused = doc?.activeElement?.matches('[data-geo-demo-day]');
       paint();
