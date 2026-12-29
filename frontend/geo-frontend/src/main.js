@@ -14,9 +14,9 @@ import { testWorkspaceInterceptor } from '../../src/api/gsnipersAdapter'
 import { session, AUTH_CONTEXT_EVENT } from '../../src/store/session'
 import { installGeoChunkReload } from './chunkReload'
 
-client.interceptors.request.use(testWorkspaceInterceptor(session, async (url, token) => {
+client.interceptors.request.use(testWorkspaceInterceptor(session, async (url, token, pagination) => {
   const response = await axios.get(url, {
-    params: { tenant_id: 15 }, headers: { Authorization: `Bearer ${token}` }, timeout: 30000,
+    params: { ...pagination, tenant_id: 15 }, headers: { Authorization: `Bearer ${token}` }, timeout: 30000,
   })
   return response.data
 }))

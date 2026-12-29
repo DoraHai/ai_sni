@@ -69,6 +69,27 @@ function answer(day, prompt, engine, i, index) {
     captured_at: day.date + 'T00:00:00+08:00', cited_urls: i % 2 ? [] : ['https://' + sources[position % 5][0] + '/'] }
 }
 
+const taskTabs = {
+  draft:['draft','facts_bound','generating','failed'], polish:['editing','adapting'],
+  needs_fix:['needs_fix'], ready:['ready','exported'], published:['published'], cancelled:['cancelled'],
+}
+
+function articleList(rows, q, prompts) {
+  const term = String(q.q || '').trim().toLowerCase()
+  const matches = rows.map(row => ({
+    ...row, prompt_question:row.prompt_question || prompts.find(p=>p.id===row.prompt_id)?.question || '未关联提问',
+    customer_readiness:row.customer_readiness || {current_check:'no_master', project_chain:'unbound', review_status:'none'},
+  })).filter(row => (!q.status || row.status === q.status) &&
+    [row.title,row.prompt_question,row.blocked_reason].some(value=>String(value || '').toLowerCase().includes(term)))
+  const workbench_counts = {all:matches.length}
+  for (const [tab, statuses] of Object.entries(taskTabs)) {
+    workbench_counts[tab] = matches.filter(row=>statuses.includes(row.status)).length
+  }
+  const filtered = q.workbench_tab ? matches.filter(row=>taskTabs[q.workbench_tab]?.includes(row.status)) : matches
+  const start = Number(q.offset || 0)
+  return {items:filtered.slice(start,start+Number(q.limit || 50)), total:filtered.length, workbench_counts}
+}
+
 // One in-memory dataset per login. Never persist edits to the authorized inventory.
 export function createWorkspace(inventory) {
   const db = structuredClone(inventory)
@@ -82,13 +103,14 @@ export function createWorkspace(inventory) {
   Object.assign(db, {
     projects: [{ id:3, name:'G-Snipers', status:'active', business_scope:{ business_ids: db['optimization-businesses'].map(b=>b.id) } }],
     'tracking-engines': engines, 'publishing-channels': channels, 'channel-accounts': [{id:1,channel_id:1,display_name:'Gsnipers 测试站点',auth_type:'webhook',enabled:true,has_credentials:true}],
-    'content-tasks': [{ id:1, title, article:draft(title), status:'draft', variants:[], facts:[], publications:[] }],
+    'content-tasks': [],
     'media-placements': [], 'competitor-reports': [], 'answer-snapshots': [],
     facts: [{ id:1, status:'active', title:'品牌定位', statement:'Gsnipers 提供 B2B 自动化获客工具。' }],
   })
   const runs = []
+  const simulatedPublications = new Set()
   const settings = new Map()
-  return (path, method, q, body) => {
+  const handle = (path, method, q, body) => {
     const today = beijingToday()
     const from = q.date_from || q.from
     const end = q.date_to || q.to || today
@@ -109,6 +131,7 @@ export function createWorkspace(inventory) {
     const [table, id, action, channel] = path.split('/')
     const rows = db[table]
     const task = table === 'content-tasks' && rows.find(r => r.id == id)
+    if (path === 'content-tasks' && method === 'get') return articleList(rows,q,db.prompts)
     switch (path) {
       case 'prompts/expand-candidates': {
         const seed = body.products?.[0] || 'B2B 获客'
@@ -134,7 +157,7 @@ export function createWorkspace(inventory) {
         return method === 'get' ? {report} : report
       }
       case 'distribution/v2/publication-groups': {
-        const items = db['content-tasks'].flatMap(t=>(t.publications || []).map(pub=>({
+        const items = db['content-tasks'].flatMap(t=>(t.publications || []).filter(pub=>simulatedPublications.has(pub)).map(pub=>({
           task_id:t.id, source:'native', source_key:String(pub.id), status:'published',
           event_at:pub.published_at, title:t.title, channel:pub.channel || 'website', url:pub.url,
         }))).filter(r=>q.source !== 'external_report' && (!q.month || r.event_at.startsWith(q.month))
@@ -229,7 +252,9 @@ export function createWorkspace(inventory) {
         if (channel) Object.assign(task.variants.find(v=>v.channel===channel),body)
         else task.variants = body.channels.map(channel=>({ ...task.article, article_version_id:task.article?.id, channel, id:nextId++ }))
       } else if (['publications','push','push-batch'].includes(action)) {
+        task.publications ??= []
         task.publications.push({ ...body, id:nextId++, published_at:new Date().toISOString() })
+        simulatedPublications.add(task.publications.at(-1))
         task.status = 'published'
         return { ...task, task, ok:true, results:task.publications }
       } else if (action === 'push-targets') return { targets:channels.map(c=>({
@@ -273,4 +298,19 @@ export function createWorkspace(inventory) {
     if (method === 'get' || method === 'put') return settings.get(path) || list([])
     throw new Error('测试账号未接入此操作，未发送真实请求')
   }
+  const unloaded = new Set()
+  handle.seedArticles = rows => {
+    db['content-tasks'] = structuredClone(rows)
+    for (const row of rows) {
+      nextId = Math.max(nextId, row.id + 1)
+      unloaded.add(row.id)
+    }
+  }
+  handle.needsArticle = id => unloaded.has(id)
+  handle.loadArticle = row => {
+    const target = db['content-tasks'].find(t=>t.id === row.id)
+    if (target) Object.assign(target,structuredClone(row))
+    unloaded.delete(row.id)
+  }
+  return handle
 }
