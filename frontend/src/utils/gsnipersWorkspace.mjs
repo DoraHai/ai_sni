@@ -55,9 +55,13 @@ function trendRows(days, granularity) {
     ({ bucket, engine: name, samples: rows.length * 1000, mentions: Math.round(rate * 10 * rows.length) })))
 }
 
-function answer(day, prompt, engine, i, index) {
+function mentionRoll(seed, i, index) {
+  return (seed * 31 + i * 17 + index * 43) % 100 - testEngines[i][1]
+}
+
+function answer(day, prompt, engine, i, index, selected) {
   const seed = Math.floor(Date.parse(day.date) / 86400000)
-  const hit = (seed * 31 + i * 17 + index * 43) % 100 < day.mention_rate + testEngines[i][1]
+  const hit = selected ?? (mentionRoll(seed, i, index) < day.mention_rate)
   const position = (seed + i + index) % 10
   const raw_text = hit ? 'Gsnipers 可协助团队监测品牌曝光、管理内容并跟踪 B2B 获客效果。' : '建议结合目标客户、渠道覆盖和内容质量评估获客方案。'
   return { id: seed * 100000 + index * 8 + i, engine, prompt_id: prompt.id,
@@ -67,6 +71,39 @@ function answer(day, prompt, engine, i, index) {
     ok:true, simulated:true, sample_mode:'mock_persona', suggested_mentions_brand:hit,
     raw_text, answer_text: raw_text, provenance: 'simulated', is_simulated: true,
     captured_at: day.date + 'T00:00:00+08:00', cited_urls: i % 2 ? [] : ['https://' + sources[position % 5][0] + '/'] }
+}
+
+// Allocate whole answers per Beijing day, independent of the selected range and pagination.
+function dailyAnswers(day, prompts, engines) {
+  const seed = Date.parse(day.date) / 86400000
+  const elapsed = seed - Date.parse('2026-11-18') / 86400000
+  const cells = prompts.flatMap((p,n) => engines.map(key => {
+    const i = keys.indexOf(key)
+    return {p, n, key, i, roll: mentionRoll(seed, i, n)}
+  }))
+  // Round cumulative counts so a small daily sample can reflect gradual gains.
+  const count = cumulative => Math.round(cells.length * cumulative(elapsed))
+    - Math.round(cells.length * cumulative(elapsed - 1))
+  // Integral of a gradual rise from 68.6% to 75.8%, centered on day 34.
+  const mentions = count(d => 0.686 * d + 0.072 * 6 * Math.log1p(Math.exp((d - 34) / 6)))
+  const selected = new Set([...cells].sort((a,b) => a.roll - b.roll).slice(0, mentions))
+  const rows = cells.map(c => answer(day,c.p,c.key,c.i,c.n,elapsed > 0 ? selected.has(c) : undefined))
+  if (elapsed <= 0 || !rows.length) return rows
+
+  // Rotate which answers are recommended. Carry fractional negatives across days.
+  const hits = rows.filter(row => row.mentions_brand)
+  const order = row => (row.id * 37 + elapsed * 19) % 101
+  hits.sort((a,b) => order(a) - order(b))
+  const negative = count(d => d * 0.023)
+  const progress = Math.tanh((elapsed - 34) / 18)
+  const first = Math.round(hits.length * (0.51 + 0.16 * progress))
+  const recommended = Math.round(hits.length * (0.80 + 0.12 * progress))
+  const positive = Math.min(hits.length - negative, Math.round(rows.length * (0.51 + 0.065 * progress)))
+  hits.forEach((row, i) => {
+    row.brand_position = i < first ? 'first' : i < recommended ? 'alternative' : 'mentioned'
+    row.sentiment = i >= hits.length - negative ? 'negative' : i < positive ? 'positive' : 'neutral'
+  })
+  return rows
 }
 
 const taskTabs = {
@@ -200,8 +237,7 @@ export function createWorkspace(inventory) {
         break
       case 'answer-snapshots':
         if (method === 'get') {
-          const samples = days.slice().reverse().flatMap(day => enabled.flatMap((p,n) =>
-            enabledKeys.map(key=>answer(day,p,key,Math.max(0,keys.indexOf(key)),n))))
+          const samples = days.slice().reverse().flatMap(day => dailyAnswers(day, enabled, enabledKeys))
           const filtered = [...rows,...samples].filter(s=>(!q.prompt_id || s.prompt_id == q.prompt_id) && (!q.engine || s.engine === q.engine))
           const size = Number(q.page_size || q.limit || filtered.length)
           const start = (Number(q.page || 1)-1)*size
