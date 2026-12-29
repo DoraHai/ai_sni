@@ -110,22 +110,22 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
     await p.mouse.move(0, 0);
     assert.equal(await p.$eval('[data-trend-tooltip]', (el) => el.hidden), true);
 
-    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /模拟数据/);
+    assert.doesNotMatch(await p.$eval('.geo-demo', (e) => e.innerHTML), /模拟|测试数据/);
     assert.equal(await p.$eval('[data-geo-latest-rate] time', (e) => e.dateTime), lastSimulatedDay.date);
     await p.select('[data-geo-demo-day]', '2026-11-18');
-    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-11-18：68\.7%（模拟数据）/);
+    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-11-18：68\.7%$/);
     if (lastSimulatedDay.date >= '2026-11-19') {
       await p.select('[data-geo-demo-day]', '2026-11-19');
       const continuation = await p.$eval('.geo-demo-day-value', (e) => e.textContent);
-      assert.match(continuation, /2026-11-19：69\.6%（模拟数据）/);
+      assert.match(continuation, /2026-11-19：69\.6%$/);
     }
     await p.select('[data-geo-demo-day]', '2026-10-20');
     assert.equal(await p.evaluate(() => window.geoTrendMotion.length), trendMotion.length);
     assert.equal(await p.$eval('[data-geo-latest-rate] time', (e) => e.dateTime), lastSimulatedDay.date);
     assert((await p.$eval('[data-geo-latest-rate] strong', (e) => e.textContent)).startsWith(lastSimulatedDay.mention_rate.toFixed(1) + '%'));
 
-    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-10-20：58\.2%（模拟数据）/);
-    assert.match(await p.$eval('.geo-demo-charts figcaption', (e) => e.textContent), /模拟数据 · 北京时间/);
+    assert.match(await p.$eval('.geo-demo-day-value', (e) => e.textContent), /2026-10-20：58\.2%$/);
+    assert.match(await p.$eval('.geo-demo-charts figcaption', (e) => e.textContent), /北京时间/);
     assert.match(await p.$eval('.geo-demo-charts figcaption', (e) => e.textContent), /纵轴 55%–80%（局部视图）/);
     assert.deepEqual(await p.$$eval('.geo-demo-trend-endpoint', (xs) => xs.map((x) => x.textContent)), ['58.2%', lastSimulatedDay.mention_rate.toFixed(1) + '%']);
     await screenshot('demo-selected-day.png');
@@ -151,7 +151,7 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
     });
     const evidence = await p.$eval('.geo-demo [data-geo-demo-details]', (e) => e.innerText);
     assert.doesNotMatch(evidence, /演示/);
-    assert.match(evidence, /本批模拟样本/);
+    assert.match(evidence, /本批样本由系统生成/);
     await screenshot('demo-expanded-evidence.png', true);
     await p.setViewport({width: 390, height: 844});
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -182,7 +182,7 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
     await p.waitForSelector('[data-geo-questions]');
     assert.equal(await p.$$eval('.geo-demo-work .geo-question-table thead th', (n) => n.length), 22);
     assert.equal(await p.$$eval('.geo-demo-work [data-demo-engine]', (n) => n.length), 56);
-    assert.doesNotMatch(await p.$eval('.geo-demo-work', (e) => e.textContent), /演示|模拟/);
+    assert.doesNotMatch(await p.$eval('.geo-demo-work', (e) => e.textContent), /演示|模拟|测试数据/);
     await screenshot('formal-question-filters.png', true);
     await p.select('[data-geo-questions] [name=business_id]', '2');
     await p.$eval('[data-geo-questions]', (e) => e.requestSubmit());
@@ -200,7 +200,7 @@ test('built demo: first screen, chart states, collapsed details, formal regressi
       await p.click(`.geo-tabs [data-tab=${tab}]`);
       await p.waitForNetworkIdle({idleTime: 200});
       assert(!await p.$eval('.geo-workspace', (e) => e.innerText.includes('数据范围与依据')));
-      assert.doesNotMatch(await p.$eval('.geo-workspace', (e) => e.innerText), /演示|模拟/);
+      assert.doesNotMatch(await p.$eval('.geo-workspace', (e) => e.innerText), /演示|模拟|测试数据/);
       await screenshot(`formal-${tab}.png`);
     }
     await p.click('[data-view=demo]');
