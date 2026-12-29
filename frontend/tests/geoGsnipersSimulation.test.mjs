@@ -99,3 +99,40 @@ test('Gsnipers dashboard and question rows use the same full Beijing period', ()
     assert.equal(items.filter(row=>row.prompt_id === 80).length,total/7)
   }
 })
+
+test('existing Gsnipers articles are scoped, paginated, and edited only on local copies', async () => {
+  const session = { token:'test',tenantId:15,user:{username:'gsnipers-test-customer',tenant_id:15} }
+  const rows = Array.from({length:101},(_,i)=>({id:i+1,tenant_id:15,prompt_id:3,title:'Article '+(i+1),
+    status:i===100?'published':'editing', customer_readiness:{review_status:'none'}}))
+  const article = {body_markdown:'Uploaded master'}
+  const reads = []
+  const intercept = testWorkspaceInterceptor(session,async(url,token,page)=>{
+    reads.push(url)
+    if (url.endsWith('/content-tasks')) return {items:rows.slice(page.offset,page.offset+page.limit),total:101}
+    if (url.endsWith('/content-tasks/101')) return {...rows[100],article}
+    if (url.endsWith('/content-tasks/100')) return {...rows[99],tenant_id:16}
+    return {items:inventory[url.split('/').pop()]}
+  })
+  const request = async (suffix='',method='get',params={},data={})=>{
+    const config=intercept({url:'/api/v1/geo/content-tasks'+suffix,method,params,data})
+    return (await config.adapter(config)).data
+  }
+  const page = await request('','get',{limit:20,offset:100})
+  assert.equal(page.total,101)
+  assert.equal(page.items.length,1)
+  assert.equal(page.items[0].prompt_question,'Original')
+  assert.equal(page.workbench_counts.polish,100)
+  assert.equal(page.workbench_counts.published,1)
+  assert.equal((await request('','get',{workbench_tab:'published',q:'Article 101'})).total,1)
+  assert.equal((await request('/101')).article.body_markdown,'Uploaded master')
+  await request('/101/article','put',{}, {body_markdown:'Local edit'})
+  assert.equal((await request('/101')).article.body_markdown,'Local edit')
+  assert.equal(article.body_markdown,'Uploaded master')
+  await request('/101','delete')
+  assert.equal((await request()).total,100)
+  assert.equal(rows.length,101)
+  await assert.rejects(request('/100'),/归属/)
+  await assert.rejects(request('/999'),/未找到/)
+  assert.equal(reads.filter(path=>path.endsWith('/101')).length,1)
+  assert(!reads.some(path=>path.endsWith('/999')))
+})
