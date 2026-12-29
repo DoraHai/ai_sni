@@ -1,4 +1,5 @@
 <script setup>
+import { useGeoSnapshotPeriod } from '../../composables/useGeoSnapshotPeriod'
 import { session } from '../../store/session'
 import { advisorClaims } from '../../utils/geoAdvisorTenant.js'
 /**
@@ -39,6 +40,7 @@ const LAYERS = ['business', 'keyword', 'question']
 const router = useRouter()
 const route = useRoute()
 const { tenantId } = useGeoTenant()
+const { testing, snapshotParams, periodLabel } = useGeoSnapshotPeriod()
 
 const loading = ref(false)
 const error = ref('')
@@ -249,7 +251,7 @@ async function loadEval(more = false) {
   evalError.value = ''
   try {
     const page = evalData.value?.pagination
-    const d = await listGeoAnswerSnapshots(owner, {prompt_id: id, detail_view: true, page_size: 20,
+    const d = await listGeoAnswerSnapshots(owner, {...snapshotParams.value, prompt_id: id, detail_view: true, page_size: 20,
       ...(more ? {before_id: page.next_before_id, watermark: page.watermark} : {})})
     if (generation !== evalGeneration || owner !== tenantId.value || identity !== session.token || id !== evalTarget.value?.id) return
     if (!d.summary || !Array.isArray(d.models) || !d.pagination) throw new Error('分页响应不完整')
@@ -388,7 +390,7 @@ async function loadQuestions() {
     else if (selectedBusinessId.value) params.business_id = selectedBusinessId.value
     const [data, snaps] = await Promise.all([
       listGeoPrompts(owner, params),
-      listGeoAnswerSnapshots(owner).catch(() => { if (generation === questionGeneration) snapshotError.value = true; return null }),
+      listGeoAnswerSnapshots(owner, snapshotParams.value).catch(() => { if (generation === questionGeneration) snapshotError.value = true; return null }),
     ])
     if (generation !== questionGeneration || owner !== tenantId.value || identity !== session.token) return
     prompts.value = data.items || []
@@ -832,6 +834,9 @@ watch([layer, selectedBusinessId, selectedUnitId, tagFilter], () => {
   pager.resetPage()
   if (layer.value === 'question') loadQuestions()
 })
+watch(snapshotParams, params => {
+  if (params && layer.value === 'question') loadQuestions()
+})
 watch([qSearch], () => pager.resetPage())
 onMounted(() => {
   document.addEventListener('click', onDocClick)
@@ -864,6 +869,7 @@ onUnmounted(() => { ++coreGeneration; ++questionGeneration; closeEval(); documen
         </div>
       </section>
 
+      <p v-if="testing && layer === 'question'" class="subtle">提及率统计期 · {{ periodLabel }}（北京时间）</p>
       <p class="subtle">未选业务或关键词时展示当前客户授权范围全部（包含暂停项，状态分别标注）。监控模型数表示配置数，不表示已成功检测数。</p><p v-if="snapshotError" role="alert">回答读取失败，提及率和评价数暂不可用。<button class="mini-btn" @click="loadQuestions">重试读取</button></p><p v-if="engineError" role="alert">模型配置读取失败，请刷新重试。</p><section class="layer-tabs">
         <div
           class="layer-tab"
