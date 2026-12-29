@@ -26,6 +26,7 @@ test('the daily series continues the customer workbench values on the Beijing da
 })
 
 import { testWorkspaceInterceptor } from '../src/api/gsnipersAdapter.js'
+import { avgRecommendRank, sentimentShare, visibilityScore } from '../src/utils/geoSnapshotSummary.js'
 import { createWorkspace } from '../src/utils/gsnipersWorkspace.mjs'
 
 const inventory = {
@@ -89,7 +90,7 @@ test('Gsnipers dashboard and question rows use the same full Beijing period', ()
     ...inventory, prompts: Array.from({length:7}, (_,id) => ({id:id+80,unit_id:2,status:'active'})),
   })
   for (const [start,total,mentions,positive] of [
-    ['2026-12-16',784,566,399], ['2026-12-23',392,287,198],
+    ['2026-12-16',784,566,402], ['2026-12-23',392,287,206],
   ]) {
     const range = {date_from:start, date_to:'2026-12-29'}
     const {items} = handle('answer-snapshots','get',range,{})
@@ -135,4 +136,25 @@ test('existing Gsnipers articles are scoped, paginated, and edited only on local
   await assert.rejects(request('/999'),/未找到/)
   assert.equal(reads.filter(path=>path.endsWith('/101')).length,1)
   assert(!reads.some(path=>path.endsWith('/999')))
+})
+
+test('Gsnipers simulated sentiment and improving dashboard metrics come from the same answers', () => {
+  const handle = createWorkspace({
+    ...inventory, prompts: Array.from({length:7}, (_,id) => ({id:id+80,unit_id:2,status:'active'})),
+  })
+  const mentions = rows => rows.filter(row => row.mentions_brand).length
+  let previous = []
+  for (const days of [7,14,30]) {
+    const {items} = handle('answer-snapshots','get',{days,date_to:'2026-12-29'},{})
+    assert.deepEqual(items.slice(0,previous.length),previous)
+    previous = items
+    assert.equal((sentimentShare(items).negative * 100).toFixed(1),'2.3')
+    const size = Math.floor(days/2) * 56
+    const cur = items.slice(0,size)
+    const prev = items.slice(-size)
+    assert.ok(mentions(cur) > mentions(prev))
+    assert.ok(visibilityScore(cur) > visibilityScore(prev))
+    assert.ok(avgRecommendRank(prev) - avgRecommendRank(cur) >= 0.05)
+    assert.ok(sentimentShare(cur).positive > sentimentShare(prev).positive)
+  }
 })

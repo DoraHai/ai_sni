@@ -638,9 +638,24 @@ const lastPatrolLabel = computed(() => {
   return String(t).replace('T', ' ').slice(0, 16)
 })
 
-const windowSplit = computed(() =>
-  splitByMidpoint(snapshots.value, obsStart.value, obsEnd.value),
-)
+const windowSplit = computed(() => {
+  if (!testing.value) return splitByMidpoint(snapshots.value, obsStart.value, obsEnd.value)
+  // Compare equally long Beijing periods, skipping the middle day for odd ranges.
+  const start = Date.parse(obsStart.value + 'T00:00:00+08:00')
+  const end = Date.parse(obsEnd.value + 'T00:00:00+08:00') + 86400000
+  const half = Math.floor((end - start) / (2 * 86400000)) * 86400000
+  return {
+    prev: snapshots.value.filter(s => Date.parse(s.captured_at) < start + half),
+    cur: snapshots.value.filter(s => Date.parse(s.captured_at) >= end - half),
+  }
+})
+
+const mentionRateDelta = computed(() => {
+  const { prev, cur } = windowSplit.value
+  if (!prev.length || !cur.length) return null
+  const rate = rows => rows.filter(s => s.mentions_brand).length / rows.length
+  return (rate(cur) - rate(prev)) * 100
+})
 
 /** 加权可见度得分；样本不足时回退到提及率，不把提及率标成「得分」而不说明 */
 const visScore = computed(() => {
@@ -1024,7 +1039,10 @@ onMounted(load)
       <div v-if="testing" class="gd-card gd-stat">
         <div class="label">AI 提及率</div>
         <div class="value">{{ fmtPct(snapshots.length ? mentionCount / snapshots.length : null) }}</div>
-        <div class="delta">{{ snapshots.length ? fmtInt(mentionCount) + ' / ' + fmtInt(snapshots.length) + ' 条回答' : '暂无回答' }}</div>
+        <div class="delta">
+          <span class="delta" :class="kpiDelta(mentionRateDelta, { pp: true }).tone">{{ kpiDelta(mentionRateDelta, { pp: true }).label }}</span>
+          {{ snapshots.length ? fmtInt(mentionCount) + ' / ' + fmtInt(snapshots.length) + ' 条回答' : '暂无回答' }}
+        </div>
       </div>
       <div class="gd-card gd-stat">
         <div class="label">AI 可见度得分</div>

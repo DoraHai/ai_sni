@@ -13,11 +13,13 @@ import GeoWorkbenchPage from '../../components/GeoWorkbenchPage.vue'
 import GeoEvidenceWorkQueue from '../../components/GeoEvidenceWorkQueue.vue'
 import { taskNextWork } from '../../utils/geoWorkQueue'
 import { geoSnapshotLink } from '../../utils/geoRoutes'
+import { isGsnipersGeoTestIdentity } from '../../utils/geoDemoIdentity'
 import { useGeoTenant } from '../../composables/useGeoTenant'
 import { engineDisplay, taskStatusLabel } from '../../utils/geoReportLabels'
 
 const router = useRouter()
-const { tenantId } = useGeoTenant()
+const { tenantId, session } = useGeoTenant()
+const compactArticles = computed(() => isGsnipersGeoTestIdentity(session.user, session.tenantId))
 
 const CHANNEL_CN = {
   website: '官网', wechat: '微信', zhihu: '知乎', baijiahao: '百家号',
@@ -268,6 +270,7 @@ onMounted(load)
     title="GEO 文章工作台"
     sub="让内容从生产走向被 AI 理解、引用和验证"
     :loading="loading"
+    :show-period="!compactArticles"
     class="geo-tasks"
   >
     <template #actions>
@@ -276,16 +279,16 @@ onMounted(load)
     </template>
 
     <div class="geo-dash">
-      <GeoEvidenceWorkQueue :tenant-id="tenantId" />
+      <GeoEvidenceWorkQueue v-if="!compactArticles" :tenant-id="tenantId" />
       <GeoCreateEvidenceTask :tenant-id="tenantId" :content="evidenceContent" @close="evidenceContent = null" />
       <el-alert v-if="error" type="error" :title="error" show-icon class="mb" />
 
-      <section class="status-strip" aria-label="内容状态摘要">
+      <section class="status-strip" :class="{ 'article-cards': compactArticles }" aria-label="内容状态摘要">
         <div class="status-summary"><span v-for="item in statusSummary" :key="item.label" class="status-summary-item" :class="`is-${item.tone}`"><b>{{ item.value }}</b><span>{{ item.label }}</span></span></div>
-        <span class="status-note">文章为全时段 · 查询期仅作用于上方建议</span>
+        <span v-if="!compactArticles" class="status-note">文章为全时段 · 查询期仅作用于上方建议</span>
       </section>
 
-      <section class="principle-line" aria-label="GEO 内容原则">
+      <section v-if="!compactArticles" class="principle-line" aria-label="GEO 内容原则">
         <span class="principle-label">GEO 内容原则</span>
         <span>独家信息</span><i>·</i><span>事实可核验</span><i>·</i><span>明确来源</span><i>·</i><span>定义 / 对比 / FAQ</span><i>·</i><span>避免关键词堆砌</span>
       </section>
@@ -424,6 +427,37 @@ onMounted(load)
 .status-summary-item { display:inline-flex; white-space:nowrap; align-items:baseline; gap:6px; color:var(--muted); font-size:12px; }
 .status-summary-item b { color:var(--ink); font-size:19px; font-weight:700; letter-spacing:-.03em; }
 .status-summary-item.is-violet b { color:var(--violet); }.status-summary-item.is-amber b { color:#b7791f; }.status-summary-item.is-green b { color:#26866b; }
+.article-cards {
+  display: block;
+  container-type: inline-size;
+  padding: 0;
+  border: 0;
+  margin-bottom: 16px;
+}
+.article-cards .status-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.article-cards .status-summary-item {
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  padding: 12px 16px;
+  border: 1px solid #e8e5f0;
+  border-radius: 12px;
+  background: white;
+  color: #646b7e;
+}
+.article-cards b { font-size: 23px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.article-cards .is-neutral b { color: #202533; }
+.article-cards .is-violet b { color: #6d43df; }
+@container (max-width: 740px) {
+  .article-cards .status-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .article-cards .status-summary-item { padding: 10px; }
+}
+@container (max-width: 300px) {
+  .article-cards .status-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .status-note { color:var(--muted); font-size:12px; }
 .principle-line { display:flex; align-items:center; flex-wrap:wrap; gap:9px; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:#fbfbfd; color:#697181; font-size:12px; margin-bottom:22px; }
 .principle-label { color:var(--ink); font-weight:700; margin-right:4px; }.principle-line i { color:#b8bdc8; font-style:normal; }
