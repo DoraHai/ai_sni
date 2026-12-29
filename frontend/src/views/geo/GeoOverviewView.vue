@@ -1,4 +1,5 @@
 <script setup>
+import { useGeoSnapshotPeriod } from '../../composables/useGeoSnapshotPeriod'
 import { geoSnapshotLink } from '../../utils/geoRoutes'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -48,6 +49,7 @@ import {
 } from '../../utils/geoReportLabels'
 
 const { tenantId } = useGeoTenant()
+const { testing, snapshotParams } = useGeoSnapshotPeriod()
 const tenantName = computed(() => {
   const hit = (session.tenants || []).find((t) => t.id === tenantId.value)
   return hit?.name || (tenantId.value ? `客户 #${tenantId.value}` : '未选择客户')
@@ -577,7 +579,7 @@ async function loadDashboardExtras() {
   }
   const params = { days: observationDays.value }
   const [sn, ci, co, ev, ed] = await Promise.all([
-    listGeoAnswerSnapshots(tenantId.value, { limit: 80 }).catch(() => ({ items: [] })),
+    listGeoAnswerSnapshots(tenantId.value, snapshotParams.value ?? { limit: 80 }).catch(() => ({ items: [] })),
     fetchGeoCitationInsights(tenantId.value, params).catch(() => null),
     fetchGeoCompetitorInsights(tenantId.value).catch(() => null),
     fetchGeoEvaluationInsights(tenantId.value, params).catch(() => null),
@@ -590,7 +592,7 @@ async function loadDashboardExtras() {
   const items = sn.items || sn.snapshots || []
   const lo = Date.parse(`${obsStart.value}T00:00:00`)
   const hi = Date.parse(`${obsEnd.value}T23:59:59`)
-  snapshots.value = items.filter((s) => {
+  snapshots.value = testing.value ? items : items.filter((s) => {
     const t = Date.parse(s.captured_at || '')
     if (!Number.isFinite(t) || !Number.isFinite(lo) || !Number.isFinite(hi)) return true
     return t >= lo && t <= hi
@@ -643,7 +645,7 @@ const windowSplit = computed(() =>
 /** 加权可见度得分；样本不足时回退到提及率，不把提及率标成「得分」而不说明 */
 const visScore = computed(() => {
   const scored = visibilityScore(snapshots.value)
-  if (scored != null) return scored
+  if (testing.value || scored != null) return scored
   return brandMetric.value?.brand_mention_rate ?? stats.value?.visibility_mention_rate
 })
 const visScoreFromSnaps = computed(() => visibilityScore(snapshots.value) != null)
@@ -1018,7 +1020,12 @@ onMounted(load)
       <span class="gd-engines-meta">最后巡检：{{ lastPatrolLabel }}</span>
     </div>
 
-    <div class="gd-kpis">
+    <div class="gd-kpis" :class="{ 'test-kpis': testing }">
+      <div v-if="testing" class="gd-card gd-stat">
+        <div class="label">AI 提及率</div>
+        <div class="value">{{ fmtPct(snapshots.length ? mentionCount / snapshots.length : null) }}</div>
+        <div class="delta">{{ snapshots.length ? fmtInt(mentionCount) + ' / ' + fmtInt(snapshots.length) + ' 条回答' : '暂无回答' }}</div>
+      </div>
       <div class="gd-card gd-stat">
         <div class="label">AI 可见度得分</div>
         <div class="value">{{ fmtPct(visScore) }}</div>
@@ -1168,6 +1175,9 @@ onMounted(load)
   </GeoWorkbenchPage>
 </template>
 <style scoped>
+@media (min-width: 1101px) {
+  .geo-dash .gd-kpis.test-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 .prototype-period,
 .prototype-path { margin-bottom: 16px; }
 .prototype-period-row,

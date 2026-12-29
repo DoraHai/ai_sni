@@ -83,3 +83,19 @@ test('daily dashboard, citations, patrol, reports and publishing use the local w
   call('content-tasks/'+task.id+'/push','post')
   assert.equal(call('distribution/v2/publication-groups','get',{scope_id:3}).items[0].title,'test')
 })
+
+test('Gsnipers dashboard and question rows use the same full Beijing period', () => {
+  const handle = createWorkspace({
+    ...inventory, prompts: Array.from({length:7}, (_,id) => ({id:id+80,unit_id:2,status:'active'})),
+  })
+  for (const [start,total,mentions,positive] of [
+    ['2026-12-16',784,566,399], ['2026-12-23',392,287,198],
+  ]) {
+    const range = {date_from:start, date_to:'2026-12-29'}
+    const {items} = handle('answer-snapshots','get',range,{})
+    assert.equal(items.length,total)
+    assert.equal(items.filter(row=>row.mentions_brand).length,mentions)
+    assert.equal(items.filter(row=>row.sentiment === 'positive').length,positive)
+    assert.equal(items.filter(row=>row.prompt_id === 80).length,total/7)
+  }
+})

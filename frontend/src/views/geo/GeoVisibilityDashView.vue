@@ -1,4 +1,5 @@
 <script setup>
+import { useGeoSnapshotPeriod } from '../../composables/useGeoSnapshotPeriod'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -46,6 +47,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const { tenantId, session } = useGeoTenant()
+const { testing, snapshotParams } = useGeoSnapshotPeriod()
 const {
   days: observationDays,
   start: obsStart,
@@ -353,7 +355,7 @@ async function load() {
   error.value = ''
   try {
     const [sn, ev, po, biz, ed, promptData, engineData] = await Promise.all([
-      listGeoAnswerSnapshots(tenantId.value).catch(() => ({ items: [] })),
+      listGeoAnswerSnapshots(tenantId.value, snapshotParams.value).catch(() => ({ items: [] })),
       fetchGeoEvaluationInsights(tenantId.value, {
         date_from: obsStart.value,
         date_to: obsEnd.value,
@@ -372,7 +374,7 @@ async function load() {
     const items = sn.items || sn.snapshots || []
     const lo = Date.parse(`${obsStart.value}T00:00:00`)
     const hi = Date.parse(`${obsEnd.value}T23:59:59`)
-    snapshots.value = items.filter((s) => {
+    snapshots.value = testing.value ? items : items.filter((s) => {
       const t = Date.parse(s.captured_at || '')
       if (!Number.isFinite(t) || !Number.isFinite(lo) || !Number.isFinite(hi)) return true
       return t >= lo && t <= hi
